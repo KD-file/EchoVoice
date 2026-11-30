@@ -4,6 +4,23 @@
 
 A parent or guardian assists the child throughout the practice session.
 
+Detailed steps:
+1. Log in
+2. Parent assists child
+3. Home screen
+4. Select category
+5. Select word
+6. Hear word (TTS)
+7. Try speaking
+8. Record audio (2s)
+9. Transcribe via HuBERT ASR model
+10. Compute WER/PER/accuracy
+11. Save attempt to history
+12. Show feedback & stars
+13. If practice again, repeat from Select word
+14. Else view reports/history/export
+15. End
+
 ```mermaid
 flowchart TD
     A[Start] --> B[Log in]

@@ -1,59 +1,75 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="400" height="700" viewBox="0 0 400 700">
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="820" viewBox="0 0 420 820">
   <defs>
     <marker id="arrow" markerWidth="10" markerHeight="10" refX="5" refY="5" orient="auto">
       <path d="M0,0 L10,5 L0,10 Z" fill="#1E293B"/>
     </marker>
   </defs>
-  <g font-family="Arial" font-size="12" fill="#1E293B" stroke="#1E293B" stroke-width="1.5">
-    <!-- Start -->
-    <circle cx="200" cy="30" r="12" fill="#1E293B"/>
-    <line x1="200" y1="42" x2="200" y2="60" marker-end="url(#arrow)"/>
+  <g font-family="Arial" font-size="11" fill="#1E293B" stroke="#1E293B" stroke-width="1.5">
+    <circle cx="210" cy="20" r="10" fill="#1E293B"/>
+    <line x1="210" y1="30" x2="210" y2="45" marker-end="url(#arrow)"/>
 
-    <rect x="140" y="60" width="120" height="36" rx="18" fill="none"/>
-    <text x="200" y="83" text-anchor="middle">Log in</text>
-    <line x1="200" y1="96" x2="200" y2="114" marker-end="url(#arrow)"/>
+    <rect x="150" y="45" width="120" height="32" rx="16" fill="none"/>
+    <text x="210" y="66" text-anchor="middle">Start / Log in</text>
+    <line x1="210" y1="77" x2="210" y2="92" marker-end="url(#arrow)"/>
 
-    <rect x="140" y="114" width="120" height="36" rx="18" fill="none"/>
-    <text x="200" y="137" text-anchor="middle">Home screen</text>
-    <line x1="200" y1="150" x2="200" y2="168" marker-end="url(#arrow)"/>
+    <rect x="130" y="92" width="160" height="32" rx="16" fill="none"/>
+    <text x="210" y="113" text-anchor="middle">Parent assists child</text>
+    <line x1="210" y1="124" x2="210" y2="139" marker-end="url(#arrow)"/>
 
-    <rect x="140" y="168" width="120" height="36" rx="18" fill="none"/>
-    <text x="200" y="191" text-anchor="middle">Select category</text>
-    <line x1="200" y1="204" x2="200" y2="222" marker-end="url(#arrow)"/>
+    <rect x="150" y="139" width="120" height="32" rx="16" fill="none"/>
+    <text x="210" y="160" text-anchor="middle">Home screen</text>
+    <line x1="210" y1="171" x2="210" y2="186" marker-end="url(#arrow)"/>
 
-    <rect x="140" y="222" width="120" height="36" rx="18" fill="none"/>
-    <text x="200" y="245" text-anchor="middle">Select word</text>
-    <line x1="200" y1="258" x2="200" y2="276" marker-end="url(#arrow)"/>
+    <rect x="130" y="186" width="160" height="32" rx="16" fill="none"/>
+    <text x="210" y="207" text-anchor="middle">Select category</text>
+    <line x1="210" y1="218" x2="210" y2="233" marker-end="url(#arrow)"/>
 
-    <rect x="140" y="276" width="120" height="36" rx="18" fill="none"/>
-    <text x="200" y="299" text-anchor="middle">Hear word</text>
-    <line x1="200" y1="312" x2="200" y2="330" marker-end="url(#arrow)"/>
+    <rect x="130" y="233" width="160" height="32" rx="16" fill="none"/>
+    <text x="210" y="254" text-anchor="middle">Select word</text>
+    <line x1="210" y1="265" x2="210" y2="280" marker-end="url(#arrow)"/>
 
-    <rect x="140" y="330" width="120" height="36" rx="18" fill="none"/>
-    <text x="200" y="353" text-anchor="middle">Try speaking</text>
-    <line x1="200" y1="366" x2="200" y2="384" marker-end="url(#arrow)"/>
+    <rect x="130" y="280" width="160" height="32" rx="16" fill="none"/>
+    <text x="210" y="301" text-anchor="middle">Hear word (TTS)</text>
+    <line x1="210" y1="312" x2="210" y2="327" marker-end="url(#arrow)"/>
 
-    <rect x="140" y="384" width="120" height="36" rx="18" fill="none"/>
-    <text x="200" y="407" text-anchor="middle">Record audio</text>
-    <line x1="200" y1="420" x2="200" y2="438" marker-end="url(#arrow)"/>
+    <rect x="130" y="327" width="160" height="32" rx="16" fill="none"/>
+    <text x="210" y="348" text-anchor="middle">Try speaking</text>
+    <line x1="210" y1="359" x2="210" y2="374" marker-end="url(#arrow)"/>
 
-    <rect x="130" y="438" width="140" height="36" rx="18" fill="none"/>
-    <text x="200" y="461" text-anchor="middle">Transcribe (ASR)</text>
-    <line x1="200" y1="474" x2="200" y2="492" marker-end="url(#arrow)"/>
+    <rect x="130" y="374" width="160" height="32" rx="16" fill="none"/>
+    <text x="210" y="395" text-anchor="middle">Record audio (2s)</text>
+    <line x1="210" y1="406" x2="210" y2="421" marker-end="url(#arrow)"/>
 
-    <rect x="120" y="492" width="160" height="36" rx="18" fill="none"/>
-    <text x="200" y="515" text-anchor="middle">Compute WER/PER/acc</text>
-    <line x1="200" y1="528" x2="200" y2="546" marker-end="url(#arrow)"/>
+    <rect x="120" y="421" width="180" height="32" rx="16" fill="none"/>
+    <text x="210" y="442" text-anchor="middle">Transcribe (HuBERT)</text>
+    <line x1="210" y1="453" x2="210" y2="468" marker-end="url(#arrow)"/>
 
-    <rect x="120" y="546" width="160" height="36" rx="18" fill="none"/>
-    <text x="200" y="569" text-anchor="middle">Save attempt</text>
-    <line x1="200" y1="582" x2="200" y2="600" marker-end="url(#arrow)"/>
+    <rect x="110" y="468" width="200" height="32" rx="16" fill="none"/>
+    <text x="210" y="489" text-anchor="middle">Compute WER/PER/accuracy</text>
+    <line x1="210" y1="500" x2="210" y2="515" marker-end="url(#arrow)"/>
 
-    <rect x="120" y="600" width="160" height="36" rx="18" fill="none"/>
-    <text x="200" y="623" text-anchor="middle">Feedback &amp; stars</text>
+    <rect x="120" y="515" width="180" height="32" rx="16" fill="none"/>
+    <text x="210" y="536" text-anchor="middle">Save attempt</text>
+    <line x1="210" y1="547" x2="210" y2="562" marker-end="url(#arrow)"/>
 
-    <!-- Decision diamond -->
-    <polygon points="200,650 230,675 200,700 170,675" fill="none"/>
-    <text x="200" y="679" text-anchor="middle" font-size="10">Again?</text>
+    <rect x="110" y="562" width="200" height="32" rx="16" fill="none"/>
+    <text x="210" y="583" text-anchor="middle">Show feedback &amp; stars</text>
+    <line x1="210" y1="594" x2="210" y2="612" marker-end="url(#arrow)"/>
+
+    <polygon points="210,612 245,637 210,662 175,637" fill="none"/>
+    <text x="210" y="641" text-anchor="middle" font-size="10">Again?</text>
+    <line x1="245" y1="637" x2="300" y2="637" marker-end="url(#arrow)"/>
+    <text x="260" y="630" font-size="10">Yes</text>
+    <line x1="300" y1="637" x2="300" y2="245" stroke="#1E293B" stroke-width="1.5"/>
+    <line x1="300" y1="245" x2="290" y2="245" marker-end="url(#arrow)"/>
+    <line x1="175" y1="637" x2="120" y2="637" marker-end="url(#arrow)"/>
+    <text x="140" y="630" font-size="10">No</text>
+    <line x1="120" y1="637" x2="120" y2="690" marker-end="url(#arrow)"/>
+
+    <rect x="100" y="690" width="220" height="32" rx="16" fill="none"/>
+    <text x="210" y="711" text-anchor="middle">View reports / history / export</text>
+    <line x1="210" y1="722" x2="210" y2="740" marker-end="url(#arrow)"/>
+    <circle cx="210" cy="752" r="12" fill="none" stroke="#1E293B" stroke-width="2"/>
+    <circle cx="210" cy="752" r="6" fill="#1E293B"/>
   </g>
 </svg>
