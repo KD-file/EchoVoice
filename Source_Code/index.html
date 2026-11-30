@@ -278,9 +278,9 @@
     const avg = (arr, k) => (arr.length ? arr.reduce((s, a) => s + a[k], 0) / arr.length : 0);
     const totalStars = () => state.attempts.reduce((s, a) => s + a.stars, 0);
 
-    function recordAttempt(wordId) {
+    function recordAttempt(wordId, accuracy) {
       if (state.attempts.some((a) => a.demo)) state.attempts = state.attempts.filter((a) => !a.demo); // real practice replaces sample data
-      const accuracy = Math.round(72 + Math.random() * 28); // simulated speech score
+      if (accuracy === undefined) accuracy = Math.round(72 + Math.random() * 28); // simulated speech score
       const att = { ts: Date.now(), wordId, accuracy, per: 100 - accuracy, wer: accuracy >= 80 ? 0 : 100, stars: starsFor(accuracy) };
       state.attempts.push(att); state.lastAttempt = att; saveStore();
     }
@@ -954,6 +954,115 @@
       bindScreenEvents();
     }
 
+    const ECHOVOICE_BACKEND_URL = 'http://localhost:8000';
+    let backendAsrAvailable = false;
+    let mediaRecorder = null, recordedChunks = [];
+    let isRecording = false, isProcessing = false;
+
+    async function checkBackend() {
+      try {
+        const res = await fetch(`${ECHOVOICE_BACKEND_URL}/api/health`);
+        if (!res.ok) throw new Error('bad status');
+        const data = await res.json();
+        backendAsrAvailable = !!data.model_available;
+      } catch (e) { backendAsrAvailable = false; }
+    }
+    checkBackend();
+
+    async function phonemize(text) {
+      try {
+        const res = await fetch(`${ECHOVOICE_BACKEND_URL}/api/phonemize`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: String(text || '').trim().toLowerCase() })
+        });
+        if (!res.ok) throw new Error('bad');
+        const data = await res.json();
+        return data.phonemes || [];
+      } catch (e) { return []; }
+    }
+
+    function levenshteinAlign(ref, hyp) {
+      const n = ref.length, m = hyp.length;
+      const dp = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+      for (let i = 0; i <= n; i++) dp[i][0] = i;
+      for (let j = 0; j <= m; j++) dp[0][j] = j;
+      for (let i = 1; i <= n; i++)
+        for (let j = 1; j <= m; j++)
+          dp[i][j] = ref[i-1] === hyp[j-1] ? dp[i-1][j-1] : 1 + Math.min(dp[i-1][j-1], dp[i-1][j], dp[i][j-1]);
+      const alignment = [];
+      let i = n, j = m;
+      while (i > 0 || j > 0) {
+        if (i > 0 && j > 0 && ref[i-1] === hyp[j-1]) { alignment.unshift({ type: 'correct' }); i--; j--; }
+        else if (i > 0 && j > 0 && dp[i][j] === dp[i-1][j-1] + 1) { alignment.unshift({ type: 'substitution' }); i--; j--; }
+        else if (i > 0 && dp[i][j] === dp[i-1][j] + 1) { alignment.unshift({ type: 'deletion' }); i--; }
+        else { alignment.unshift({ type: 'insertion' }); j--; }
+      }
+      const subs = alignment.filter(a => a.type === 'substitution').length;
+      const dels = alignment.filter(a => a.type === 'deletion').length;
+      const ins = alignment.filter(a => a.type === 'insertion').length;
+      return { subs, dels, ins };
+    }
+
+    async function analyzeAndRecord(target, spokenText) {
+      const targetPhonemes = await phonemize(target);
+      const spokenPhonemes = await phonemize(spokenText);
+      let per = 100, accuracy = 0;
+      if (targetPhonemes.length && spokenPhonemes.length) {
+        const r = levenshteinAlign(targetPhonemes, spokenPhonemes);
+        per = ((r.subs + r.dels + r.ins) / targetPhonemes.length) * 100;
+        accuracy = Math.max(0, 100 - per);
+      } else if (target.toLowerCase() === spokenText.toLowerCase()) {
+        accuracy = 100; per = 0;
+      }
+      recordAttempt(state.selectedWordId, accuracy);
+      state.practiceState = 'success';
+      if (state.settings.sound) { chime(); speakWord(accuracy >= 85 ? 'Very good!' : 'Nice try!'); }
+      navigateTo('feedback');
+    }
+
+    async function transcribeBlob(blob) {
+      const form = new FormData();
+      form.append('audio', blob, 'attempt.webm');
+      const res = await fetch(`${ECHOVOICE_BACKEND_URL}/api/transcribe`, { method: 'POST', body: form });
+      if (res.status === 503) throw new Error('model unavailable');
+      if (!res.ok) throw new Error('transcribe failed');
+      const data = await res.json();
+      return data.transcript || '';
+    }
+
+    function startRecordingAttempt() {
+      if (isRecording || isProcessing) return;
+      state.practiceState = 'listening'; render();
+      navigator.mediaDevices.getUserMedia({ audio: true }).then((stream) => {
+        recordedChunks = [];
+        const mt = ['audio/webm', 'audio/ogg', 'audio/mp4'].find(t => window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t));
+        mediaRecorder = mt ? new MediaRecorder(stream, { mimeType: mt }) : new MediaRecorder(stream);
+        mediaRecorder.ondataavailable = (e) => { if (e.data && e.data.size > 0) recordedChunks.push(e.data); };
+        mediaRecorder.onstop = async () => {
+          stream.getTracks().forEach(t => t.stop());
+          const blob = new Blob(recordedChunks, { type: mediaRecorder.mimeType || 'audio/webm' });
+          isProcessing = true;
+          try {
+            const transcript = await transcribeBlob(blob);
+            if (!transcript) { showToast("Didn't catch that. Try again!"); state.practiceState = 'idle'; render(); return; }
+            const target = getSelectedWord().word;
+            await analyzeAndRecord(target, transcript);
+          } catch (err) {
+            showToast('ASR unavailable; simulating.');
+            const target = getSelectedWord().word;
+            const spoken = target; // fallback
+            await analyzeAndRecord(target, spoken);
+          } finally {
+            isProcessing = false;
+          }
+        };
+        mediaRecorder.start();
+        isRecording = true;
+        setTimeout(() => { if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop(); isRecording = false; }, 2000);
+      }).catch(() => { showToast('Microphone access denied.'); state.practiceState = 'idle'; render(); });
+    }
+
+
     function bindScreenEvents() {
       const menuBtn = document.getElementById('btn-menu'), menu = document.getElementById('quick-menu');
       if (menuBtn) menuBtn.addEventListener('click', (e) => {
@@ -1048,13 +1157,8 @@
       if (hear) hear.addEventListener('click', () => { const w = getSelectedWord(); speakWord(`${w.word}. ${w.description}`, w.soundCue); });
       const tryBtn = document.getElementById('btn-try-word');
       if (tryBtn) tryBtn.addEventListener('click', () => {
-        if (state.practiceState === 'listening') return;
-        state.practiceState = 'listening'; render();
-        listenTimer = setTimeout(() => {
-          recordAttempt(state.selectedWordId); // simulated recognition; logged for the report
-          state.practiceState = 'success'; chime(); speakWord(state.lastAttempt.stars === 3 ? 'Very good!' : 'Nice try!');
-          navigateTo('feedback');
-        }, 1500);
+        if (state.practiceState === 'listening' || isRecording || isProcessing) return;
+        startRecordingAttempt();
       });
       const fn = document.getElementById('btn-feedback-next');
       if (fn) fn.addEventListener('click', () => {
