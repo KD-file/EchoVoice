@@ -15,7 +15,7 @@ POST /api/transcribe    -> multipart "audio" file  ->  {"transcript": "..."}
 Run
 ---
     pip install -r requirements.txt
-    export ECHOVOICE_MODEL_DIR=./hubert-bcs   # path saved by trainer.save_model()
+    export ECHOVOICE_MODEL_DIR=./asr-model   # path saved by trainer.save_model()
     uvicorn app:app --host 0.0.0.0 --port 8000
 
 See README.md for full setup instructions, including how to export the
@@ -163,9 +163,9 @@ if ASR_ENABLED:
 # service starts instantly with no multi-gigabyte download.
 #
 # Directory where trainer.save_model()/trainer.save_pretrained() wrote the
-# fine-tuned checkpoint (this is training_args.output_dir, "./hubert-bcs",
+# fine-tuned checkpoint (this is training_args.output_dir, "./asr-model",
 # in hubert_percept_final.py). Override with the ECHOVOICE_MODEL_DIR env var.
-FINE_TUNED_MODEL_DIR = os.environ.get("ECHOVOICE_MODEL_DIR", "./hubert-bcs")
+FINE_TUNED_MODEL_DIR = os.environ.get("ECHOVOICE_MODEL_DIR", "./asr-model")
 
 # Used only if no fine-tuned checkpoint is found, so the API still starts
 # during development. Real deployments should always point
