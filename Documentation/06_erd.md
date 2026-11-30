@@ -1,6 +1,6 @@
 # Entity Relationship Diagram (ERD) — EchoVoice
 
-This ERD follows the manuscript and `01_DFD.md`. Session and attempt records are kept in SQLite (D2), and the browser keeps a timestamped copy of the attempt history in `localStorage` (D3). Children are identified only by a participant code, so no names are stored. Reports show only the anonymized session identifier.
+This ERD follows the manuscript and `01_DFD.md`. Session and attempt records are kept in SQLite (D2), and the browser keeps a timestamped copy of the attempt history in `localStorage` (D3). Participant profiles store name, age, gender, and birthdate. Reports show the session identifier and profile summary.
 
 ```mermaid
 erDiagram
@@ -28,6 +28,10 @@ erDiagram
     PARTICIPANT {
         string participant_id PK
         string participant_code
+        string name
+        int age
+        string gender
+        date birthdate
     }
 
     SESSION {
