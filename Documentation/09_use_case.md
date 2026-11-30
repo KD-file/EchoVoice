@@ -2,6 +2,8 @@
 
 ![Use Case Diagram](use_case_diagram.svg)
 
+A parent or guardian assists the child throughout the practice session.
+
 ```mermaid
 flowchart LR
     actor_child((Child))

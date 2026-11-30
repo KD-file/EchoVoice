@@ -2,6 +2,8 @@
 
 ![Activity Diagram](activity_diagram.svg)
 
+A parent or guardian assists the child throughout the practice session.
+
 ```mermaid
 flowchart TD
     A[Start] --> B[Log in]
