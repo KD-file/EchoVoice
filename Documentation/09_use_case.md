@@ -1,5 +1,7 @@
 # Use Case Diagram — EchoVoice
 
+![Use Case Diagram](use_case_diagram.svg)
+
 ```mermaid
 flowchart LR
     actor_child((Child))

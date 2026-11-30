@@ -1,5 +1,7 @@
 # Activity Diagram — EchoVoice (Practice Flow)
 
+![Activity Diagram](activity_diagram.svg)
+
 ```mermaid
 flowchart TD
     A[Start] --> B[Log in]
