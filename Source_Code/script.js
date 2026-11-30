@@ -1124,6 +1124,28 @@
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeQuickMenu(); if (!exitModal.classList.contains('hidden')) exitModal.classList.add('hidden'); } });
 
     /* ---------- Boot ---------- */
+    const guideWidget = document.getElementById('guideWidget');
+    if (guideWidget) {
+      guideWidget.style.pointerEvents = 'auto';
+      guideWidget.style.cursor = 'pointer';
+      guideWidget.addEventListener('click', () => {
+        guideWidget.classList.remove('guide-move');
+        void guideWidget.offsetWidth;
+        guideWidget.classList.add('guide-move');
+        setTimeout(() => guideWidget.classList.remove('guide-move'), 650);
+      });
+    }
+
+    const style = document.createElement('style');
+    style.textContent = '.guide-widget{pointer-events:auto;cursor:pointer;} @keyframes guideMove{0%{transform:translate(0,0) rotate(0deg)}25%{transform:translate(8px,-10px) rotate(5deg)}50%{transform:translate(-8px,8px) rotate(-5deg)}75%{transform:translate(8px,8px) rotate(5deg)}100%{transform:translate(0,0) rotate(0deg)}} .guide-widget.guide-move{animation:guideMove .65s ease;}';
+    document.head.appendChild(style);
+
+    document.addEventListener('click', (e) => {
+      if (e.target && e.target.closest && e.target.closest('button') && state.settings.sound) {
+        try { tone(660, 0.08, 0.04); } catch (err) {}
+      }
+    });
+
     loadStore();
     if (!state.attempts.length) { let had = false; try { had = localStorage.getItem(STORE_KEY) !== null; } catch (e) {} if (!had) { seedDemo(); saveStore(); } }
     render();
