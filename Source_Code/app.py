@@ -142,15 +142,29 @@ ML_DEPS_OK = False
 librosa = np = sf = torch = AutoModelForCTC = AutoProcessor = None
 
 if ASR_ENABLED:
+    # numpy / soundfile / librosa are pure-enough Python + signed wheels, so
+    # they are always needed for audio decoding regardless of which engine runs.
     try:
         import librosa
         import numpy as np
         import soundfile as sf
-        import torch
-        from transformers import AutoModelForCTC, AutoProcessor
         ML_DEPS_OK = True
     except Exception as exc:  # pragma: no cover - depends on environment
-        logger.warning("ML dependencies unavailable; running without the ASR model: %s", exc)
+        logger.warning("Audio dependencies unavailable; ASR stays off: %s", exc)
+
+    # torch/transformers are optional: on machines where Windows Smart App
+    # Control blocks torch's unsigned DLLs (WinError 4551) we fall back to the
+    # bundled NumPy implementation of HubertForCTC instead of failing.
+    try:
+        import torch
+        from transformers import AutoModelForCTC, AutoProcessor
+    except Exception as exc:  # pragma: no cover - depends on environment
+        logger.warning(
+            "torch/transformers unavailable (%s); the NumPy HuBERT engine will "
+            "be used for /api/transcribe if a checkpoint is present.",
+            exc,
+        )
+        torch = AutoModelForCTC = AutoProcessor = None
 
 # --------------------------------------------------------------------------
 # Configuration
@@ -225,58 +239,130 @@ def _init_db():
 _init_db()
 
 
-def _load_model():
-    """Load the fine-tuned checkpoint (preferred) or the base HuBERT model.
+class _TorchEngine:
+    """HubertForCTC running on torch/transformers (preferred when available)."""
 
-    Returns (processor, model, model_source, using_fine_tuned). Returns
-    (None, None, source, False) whenever the model is not being served -- ASR
-    disabled, ML stack missing, or weights unavailable -- so phonemization and
-    the profile APIs keep working and /api/transcribe answers 503.
+    kind = "torch"
+
+    def __init__(self, processor, model, model_source, fine_tuned):
+        self.processor = processor
+        self.model = model
+        self.model_source = model_source
+        self.fine_tuned = fine_tuned
+
+    def transcribe(self, waveform) -> str:
+        inputs = self.processor(
+            waveform, sampling_rate=TARGET_SAMPLE_RATE, return_tensors="pt", padding=True
+        )
+        input_values = inputs.input_values.to(device)
+        with torch.no_grad():
+            logits = self.model(input_values).logits
+        predicted_ids = torch.argmax(logits, dim=-1)
+        return self.processor.batch_decode(predicted_ids)[0].strip().lower()
+
+
+class _NumpyEngine:
+    """HubertForCTC running on the bundled NumPy implementation (no torch)."""
+
+    kind = "numpy"
+
+    def __init__(self, impl, model_source, fine_tuned):
+        self.impl = impl
+        self.model_source = model_source
+        self.fine_tuned = fine_tuned
+
+    def transcribe(self, waveform) -> str:
+        return self.impl.transcribe(waveform).strip().lower()
+
+
+def _load_model():
+    """Load the acoustic model into a small engine object (or return None).
+
+    Order of preference:
+      1. torch + transformers, which is the canonical HubertForCTC path.
+      2. The bundled NumPy implementation, used when torch cannot be imported
+         or fails to load (e.g. Smart App Control blocking torch's DLLs).
+
+    Returning ``None`` leaves phonemization and the profile APIs working and
+    makes /api/transcribe answer 503.
     """
     if not ASR_ENABLED:
         logger.info(
             "ECHOVOICE_ENABLE_ASR is not set; skipping the acoustic model "
             "entirely. The frontend uses the browser Web Speech API instead."
         )
-        return None, None, "disabled", False
+        return None
 
     if not ML_DEPS_OK:
-        return None, None, BASE_MODEL_ID, False
+        logger.warning("Audio dependencies are missing; ASR stays disabled.")
+        return None
 
     has_checkpoint = os.path.isdir(FINE_TUNED_MODEL_DIR) and bool(os.listdir(FINE_TUNED_MODEL_DIR))
-    model_source = FINE_TUNED_MODEL_DIR if has_checkpoint else BASE_MODEL_ID
 
-    if has_checkpoint:
-        logger.info("Loading fine-tuned EchoVoice/HuBERT checkpoint from '%s'", model_source)
-    else:
+    if not has_checkpoint:
+        if torch is None:
+            logger.error(
+                "No fine-tuned checkpoint at '%s' and torch is unavailable, so "
+                "the base model cannot be fetched either.",
+                FINE_TUNED_MODEL_DIR,
+            )
+            return None
         logger.warning(
             "No fine-tuned checkpoint found at '%s'. Falling back to the base "
-            "pretrained model '%s', which was NOT trained on children's speech. "
-            "Run hubert_percept_final.py, then set ECHOVOICE_MODEL_DIR to its "
-            "saved output directory before deploying.",
+            "pretrained model '%s', which was NOT trained on children's speech.",
             FINE_TUNED_MODEL_DIR,
             BASE_MODEL_ID,
         )
+        try:
+            processor = AutoProcessor.from_pretrained(BASE_MODEL_ID)
+            model = AutoModelForCTC.from_pretrained(BASE_MODEL_ID)
+            model.to(device)
+            model.eval()
+            return _TorchEngine(processor, model, BASE_MODEL_ID, False)
+        except Exception:
+            logger.exception("Failed to load the base model '%s'", BASE_MODEL_ID)
+            return None
 
-    processor = AutoProcessor.from_pretrained(model_source)
-    model = AutoModelForCTC.from_pretrained(model_source)
-    model.to(device)
-    model.eval()
-    return processor, model, model_source, has_checkpoint
+    if torch is not None and AutoModelForCTC is not None:
+        try:
+            logger.info("Loading fine-tuned checkpoint with torch from '%s'", FINE_TUNED_MODEL_DIR)
+            processor = AutoProcessor.from_pretrained(FINE_TUNED_MODEL_DIR)
+            model = AutoModelForCTC.from_pretrained(FINE_TUNED_MODEL_DIR)
+            model.to(device)
+            model.eval()
+            return _TorchEngine(processor, model, FINE_TUNED_MODEL_DIR, True)
+        except Exception as exc:
+            logger.warning(
+                "torch could not load the checkpoint (%s); falling back to the "
+                "NumPy HuBERT engine.",
+                exc,
+            )
+    else:
+        logger.info("torch unavailable; loading HuBERT with the NumPy engine.")
+
+    try:
+        from hubert_numpy import HubertCTCNumpy
+
+        impl = HubertCTCNumpy(FINE_TUNED_MODEL_DIR)
+        logger.info("NumPy HuBERT engine ready (%d layers, vocab %d)", impl.num_layers, len(impl.vocab))
+        return _NumpyEngine(impl, FINE_TUNED_MODEL_DIR, True)
+    except Exception:
+        logger.exception("The NumPy HuBERT engine failed to load")
+        return None
 
 
 try:
-    processor, model, MODEL_SOURCE, USING_FINE_TUNED = _load_model()
-    # Only advertise the model when weights are actually resident. Previously
-    # this was unconditionally True, so /api/health claimed a working ASR even
-    # when the ML stack was missing and _load_model returned None.
-    MODEL_AVAILABLE = processor is not None and model is not None
-except Exception as exc:
+    ASR_ENGINE = _load_model()
+except Exception:
     logger.exception("Failed to load the acoustic model; transcription disabled")
-    processor = model = None
-    MODEL_SOURCE = BASE_MODEL_ID
-    USING_FINE_TUNED = False
-    MODEL_AVAILABLE = False
+    ASR_ENGINE = None
+
+processor = getattr(ASR_ENGINE, "processor", None)
+model = getattr(ASR_ENGINE, "model", None)
+MODEL_SOURCE = getattr(ASR_ENGINE, "model_source", BASE_MODEL_ID)
+USING_FINE_TUNED = getattr(ASR_ENGINE, "fine_tuned", False)
+MODEL_AVAILABLE = ASR_ENGINE is not None
+ASR_ENGINE_KIND = getattr(ASR_ENGINE, "kind", "disabled")
 
 app = FastAPI(title="EchoVoice ASR Backend", version="1.0.0")
 
@@ -302,6 +388,7 @@ class HealthResponse(BaseModel):
     fine_tuned: bool
     model_available: bool
     asr_enabled: bool
+    engine: str = "disabled"
     g2p_available: bool
     bundled_words: int
     phonemizer_inventory: str
@@ -332,22 +419,57 @@ class ProfileResponse(BaseModel):
     session_date: Optional[str] = None
 
 
+def _decode_with_ffmpeg(raw_bytes: bytes) -> "np.ndarray":
+    """Decode any container ffmpeg understands (webm/opus, m4a, ...) to mono
+    16 kHz float32 PCM. MediaRecorder in the browser emits webm/opus, which
+    soundfile cannot read and librosa cannot read without audioread, so this is
+    the reliable path on a stock Windows box."""
+    import shutil
+    import subprocess
+
+    exe = shutil.which("ffmpeg")
+    if not exe:
+        raise RuntimeError("ffmpeg is not installed")
+
+    proc = subprocess.run(
+        [
+            exe,
+            "-v", "error",
+            "-i", "pipe:0",
+            "-f", "f32le",
+            "-acodec", "pcm_f32le",
+            "-ac", "1",
+            "-ar", str(TARGET_SAMPLE_RATE),
+            "pipe:1",
+        ],
+        input=raw_bytes,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        check=True,
+    )
+    if not proc.stdout:
+        raise RuntimeError(f"ffmpeg produced no audio: {proc.stderr[:200].decode('utf-8', 'ignore')}")
+    return np.frombuffer(proc.stdout, dtype=np.float32).copy()
+
+
 def _decode_audio(raw_bytes: bytes):
     """Decode browser-recorded audio (webm/ogg/wav/etc.) into a mono
     float32 waveform resampled to TARGET_SAMPLE_RATE.
 
-    soundfile handles wav/flac directly; MediaRecorder in the browser
-    typically produces webm/opus, which soundfile can't read, so we fall
-    back to librosa (via audioread/ffmpeg) for those containers.
+    Order: soundfile (wav/flac) -> ffmpeg (webm/opus/m4a) -> librosa.
     """
     try:
         with io.BytesIO(raw_bytes) as buf:
             waveform, sr = sf.read(buf, dtype="float32")
     except Exception:
-        with tempfile.NamedTemporaryFile(suffix=".webm", delete=True) as tmp:
-            tmp.write(raw_bytes)
-            tmp.flush()
-            waveform, sr = librosa.load(tmp.name, sr=None, mono=True)
+        try:
+            # ffmpeg already resamples to TARGET_SAMPLE_RATE and downmixes.
+            return _decode_with_ffmpeg(raw_bytes).astype(np.float32)
+        except Exception:
+            with tempfile.NamedTemporaryFile(suffix=".webm", delete=True) as tmp:
+                tmp.write(raw_bytes)
+                tmp.flush()
+                waveform, sr = librosa.load(tmp.name, sr=None, mono=True)
 
     if waveform.ndim > 1:
         waveform = np.mean(waveform, axis=1)
@@ -430,11 +552,12 @@ def health():
     # its absence is reported but is not a degraded service.
     return HealthResponse(
         status="ok",
-        device=str(device) if torch is not None else "not used",
+        device=str(device) if torch is not None else "cpu (numpy, torch blocked)",
         model_source=MODEL_SOURCE,
         fine_tuned=USING_FINE_TUNED,
         model_available=MODEL_AVAILABLE,
         asr_enabled=ASR_ENABLED,
+        engine=ASR_ENGINE_KIND,
         **phonemizer_status(),
     )
 
@@ -479,14 +602,7 @@ async def transcribe(audio: UploadFile = File(...)):
     if waveform.size == 0:
         raise HTTPException(status_code=400, detail="Decoded audio was empty.")
 
-    inputs = processor(waveform, sampling_rate=TARGET_SAMPLE_RATE, return_tensors="pt", padding=True)
-    input_values = inputs.input_values.to(device)
-
-    with torch.no_grad():
-        logits = model(input_values).logits
-
-    predicted_ids = torch.argmax(logits, dim=-1)
-    transcript = processor.batch_decode(predicted_ids)[0].strip().lower()
+    transcript = ASR_ENGINE.transcribe(waveform).strip().lower()
 
     return TranscribeResponse(
         transcript=transcript,

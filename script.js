@@ -990,10 +990,8 @@
             const target = getSelectedWord().word;
             await analyzeAndRecord(target, transcript);
           } catch (err) {
-            showToast('ASR unavailable; simulating.');
-            const target = getSelectedWord().word;
-            const spoken = target; // fallback
-            await analyzeAndRecord(target, spoken);
+            showToast('Could not reach the speech recognizer. Please try again.');
+            state.practiceState = 'idle'; render();
           } finally {
             isProcessing = false;
           }
