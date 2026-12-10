@@ -10,7 +10,9 @@ score (`Sacc`), **Word Error Rate (WER)**, **Phoneme Error Rate (PER)**, and a
 phoneme-by-phoneme breakdown — then aggregates everything into a downloadable
 PDF report.
 
-- Frontend: single-page app (`Source_Code/index.html`)
+- Frontend: single-page app (`index.html`) with one folder per screen
+  (`home_page/`, `session_history_page/`, `profile_page/`, `summary_report_page/`,
+  `settings_page/`, and the auth/practice screens)
 - Backend: FastAPI service (`Source_Code/app.py`) exposing an ASR API backed by
   a HuBERT model fine-tuned on pediatric speech (PERCEPT-GFTA corpus)
 - Training: `Source_Code/hubert_percept_final (1).py` (runs in Google Colab)
@@ -19,7 +21,9 @@ PDF report.
 
 | Folder | Contents |
 |---|---|
-| `Source_Code/` | Frontend (`index.html`), ASR backend (`app.py`), model training script |
+| `index.html`, `script.js`, `core.js` | Frontend shell, entry point, and shared state/helpers |
+| `*_page/` | One folder per screen: render template + page events (e.g. `home_page/`, `summary_report_page/`) |
+| `Source_Code/` | ASR backend (`app.py`), model training script, and a synced copy of the frontend |
 | `Documentation/` | SAD docs (DFD, structured chart, HIPO, structured English, pseudocode, ERD, data dictionary) + config management plan |
 | `Data_Schema/` | `schema.sql`, `word_bank.json`, sample attempt + API payload examples |
 | `Dependencies_Environment/` | `requirements.txt` |
@@ -57,12 +61,12 @@ PDF report.
 
 5. **Serve the frontend** (single-page app on `http://localhost:5500`)
 
-   > The frontend is a static `index.html` and does not need a build step —
-   > just serve the `Source_Code` folder with any static file server, e.g.
-   > VS Code Live Server or:
+   > The frontend is a static `index.html` (ES modules) and does not need a
+   > build step — just serve the repository root with any static file server,
+   > e.g. VS Code Live Server or:
 
    ```powershell
-   python -m http.server 5500 -d .\Source_Code
+   python -m http.server 5500
    ```
 
    Then open `http://localhost:5500/index.html` in Chrome/Edge. The page
@@ -76,7 +80,7 @@ category/word selection, TTS ("listen" buttons), Random Word and Custom Word
 modes, plus History and PDF report generation from `localStorage`.
 
 ```powershell
-python -m http.server 5500 -d .\Source_Code
+python -m http.server 5500
 ```
 
 Open `http://localhost:5500/index.html`.
