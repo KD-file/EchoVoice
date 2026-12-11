@@ -172,6 +172,13 @@
     }
     function stopMusic() { const a = document.getElementById('bg-music'); if (a) { a.pause(); a.currentTime = 0; } }
     function chime() { if (!state.settings.sound) return; [523.25, 659.25, 783.99].forEach((f, i) => tone(f, 0.45, 0.09, 'triangle', i * 0.12)); }
+    // Short, soft "tap" played for every click. Two quick notes make it much
+    // easier to hear than the old single 660 Hz blip, while staying gentle.
+    function playClick() {
+      if (!state.settings.sound) return;
+      tone(740, 0.055, 0.075, 'triangle');
+      tone(988, 0.045, 0.045, 'sine', 0.035);
+    }
     // Browsers only allow audio after a tap, so music starts on the first interaction.
     document.addEventListener('pointerdown', () => { if (state.settings.music) startMusic(); }, { passive: true });
 
@@ -842,10 +849,14 @@ const binders = {};
     style.textContent = '.guide-widget{pointer-events:auto;cursor:pointer;} @keyframes guideMove{0%{transform:translate(0,0) rotate(0deg)}25%{transform:translate(8px,-10px) rotate(5deg)}50%{transform:translate(-8px,8px) rotate(-5deg)}75%{transform:translate(8px,8px) rotate(5deg)}100%{transform:translate(0,0) rotate(0deg)}} .guide-widget.guide-move{animation:guideMove .65s ease;}';
     document.head.appendChild(style);
 
+    // One global listener so every screen gets click feedback without each page
+    // having to wire sounds. Covers buttons, links, switches, and labels.
+    const CLICKABLE = 'button, a[href], [role="button"], [role="switch"], label, select, input[type="checkbox"], input[type="radio"], input[type="submit"], .btn-tactile, #guideWidget';
     document.addEventListener('click', (e) => {
-      if (e.target && e.target.closest && e.target.closest('button') && state.settings.sound) {
-        try { tone(660, 0.08, 0.04); } catch (err) {}
-      }
+      const el = e.target && e.target.closest ? e.target.closest(CLICKABLE) : null;
+      if (!el) return;
+      if (el.disabled || el.getAttribute('aria-disabled') === 'true') return;
+      try { playClick(); } catch (err) {}
     });
 
 /* ---------- Boot ---------- */
