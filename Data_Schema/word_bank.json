@@ -23,7 +23,7 @@
     { "word": "ear", "ipa": "/ɪr/", "phonemes": ["ɪ", "r"] },
     { "word": "arm", "ipa": "/ɑːrm/", "phonemes": ["ɑː", "r", "m"] }
   ],
-  "Objects": [
+  "Random Words": [
     { "word": "ball", "ipa": "/bɔːl/", "phonemes": ["b", "ɔː", "l"] },
     { "word": "cup", "ipa": "/kʌp/", "phonemes": ["k", "ʌ", "p"] },
     { "word": "spoon", "ipa": "/spuːn/", "phonemes": ["s", "p", "uː", "n"] },

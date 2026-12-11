@@ -19,13 +19,13 @@ function renderWordDetailScreen() {
       <div class="grid grid-cols-1 md:grid-cols-12 gap-5 items-center">
         <div class="md:col-span-5 flex flex-col items-center justify-center p-5 rounded-3xl ${w.bgClass} border-2 text-center">
           <div class="text-6xl sm:text-7xl mb-2.5 select-none" aria-hidden="true">${w.emoji}</div>
-          <h1 id="word-detail-heading" class="font-display text-3xl font-bold text-slate-900">${w.word}</h1>
+          <h1 id="word-detail-heading" class="font-display text-2xl sm:text-3xl font-bold text-slate-900 break-words leading-tight">${w.word}</h1>
         </div>
         <div class="md:col-span-7 flex flex-col space-y-4">
           <div><span class="inline-block text-xs font-extrabold uppercase tracking-wider text-indigo-700 mb-1">Description</span><p class="text-sm sm:text-base font-medium text-slate-800 leading-relaxed">${escapeHtml(w.description)}</p></div>
           <div class="p-3.5 rounded-2xl bg-white border-2 border-indigo-100 flex items-center justify-between gap-3">
-            <div><span class="text-xs font-bold uppercase tracking-wider text-slate-500 block">Phonetic Guide</span><span class="font-display text-2xl font-bold text-indigo-900 tracking-wide">${w.phonetic}</span></div>
-            <span class="px-3 py-1 rounded-xl bg-indigo-50 text-indigo-800 text-xs font-bold">Say: "${w.word}"</span>
+            <div class="min-w-0"><span class="text-xs font-bold uppercase tracking-wider text-slate-500 block">Phonetic Guide</span><span class="font-display text-xl sm:text-2xl font-bold text-indigo-900 tracking-wide break-words">${w.phonetic}</span></div>
+            <span class="px-3 py-1 rounded-xl bg-indigo-50 text-indigo-800 text-xs font-bold text-center shrink-0 max-w-[45%]">Say: "${w.word}"</span>
           </div>
           <div aria-live="polite">${status}</div>
           <div class="grid grid-cols-2 gap-3.5">

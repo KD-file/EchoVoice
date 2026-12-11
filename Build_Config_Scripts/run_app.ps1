@@ -37,7 +37,11 @@ if (-not $env:ECHOVOICE_ENABLE_ASR) { $env:ECHOVOICE_ENABLE_ASR = "0" }
 if (-not $env:ECHOVOICE_CORS_ORIGINS) { $env:ECHOVOICE_CORS_ORIGINS = "*" }
 
 $BackendUrl = "http://127.0.0.1:$($env:PORT)"
-$FrontendUrl = "http://$($env:FRONTEND_BIND):$($env:FRONTEND_PORT)/index.html"
+# Version the URL so a browser that cached the old page before the frontend
+# moved to frontend/ still fetches the new shell and modules instead of showing
+# the stale app. The server also sends no-store, so this only matters once.
+$FrontendVersion = "20261211-1"
+$FrontendUrl = "http://$($env:FRONTEND_BIND):$($env:FRONTEND_PORT)/index.html?v=$FrontendVersion"
 
 Write-Host "EchoVoice"
 Write-Host "  ASR engine   = $(if ($env:ECHOVOICE_ENABLE_ASR -eq '1') { 'HuBERT (backend)' } else { 'browser Web Speech API' })"
@@ -54,10 +58,11 @@ $backend = Start-Process -FilePath $Python `
 
 # ---- frontend ----
 Write-Host "Starting frontend..."
+$ServeScript = Join-Path $PSScriptRoot "serve_frontend.py"
 $frontend = Start-Process -FilePath $Python `
-    -ArgumentList "-m", "http.server", $env:FRONTEND_PORT,
+    -ArgumentList "`"$ServeScript`"", $env:FRONTEND_PORT,
                   "--bind", $env:FRONTEND_BIND,
-                  "--directory", $SiteDir `
+                  "--directory", "`"$SiteDir`"" `
     -WorkingDirectory $Root -PassThru -WindowStyle Hidden
 
 # ---- wait for both ----

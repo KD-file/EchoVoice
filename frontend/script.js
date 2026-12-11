@@ -1,15 +1,16 @@
 /* EchoVoice — entry point: register every page, then boot the app. */
-import './login_page.js';
-import './signup_page.js';
-import './home_page.js';
-import './settings_page.js';
-import './profile_page.js';
-import './exit_page.js';
-import './summary_report_page.js';
-import './session_history_page.js';
-import './animals_page.js';
-import './word_detail_page.js';
-import './feedback_page.js';
+/* Keep this version in sync with the import map + script tag in index.html. */
+import './login_page.js?v=20261211-1';
+import './signup_page.js?v=20261211-1';
+import './home_page.js?v=20261211-1';
+import './settings_page.js?v=20261211-1';
+import './profile_page.js?v=20261211-1';
+import './exit_page.js?v=20261211-1';
+import './summary_report_page.js?v=20261211-1';
+import './session_history_page.js?v=20261211-1';
+import './animals_page.js?v=20261211-1';
+import './word_detail_page.js?v=20261211-1';
+import './feedback_page.js?v=20261211-1';
 import { boot } from './core.js';
 
 boot();

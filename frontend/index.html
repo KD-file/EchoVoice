@@ -69,7 +69,12 @@
     </div>
 
     </div>
-  <script type="module" src="script.js"></script>
+  <!-- Versioned entry + import map: guarantees browsers fetch fresh modules
+       even if an older copy of script.js/core.js is still in the HTTP cache. -->
+  <script type="importmap">
+    { "imports": { "./core.js": "./core.js?v=20261211-1" } }
+  </script>
+  <script type="module" src="script.js?v=20261211-1"></script>
   <audio id="bg-music" src="bg-music.mp3" loop preload="auto"></audio>
 </body>
 </html>

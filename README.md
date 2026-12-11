@@ -62,11 +62,11 @@ PDF report.
 5. **Serve the frontend** (single-page app on `http://localhost:5500`)
 
    > The frontend is a static `index.html` (ES modules) and does not need a
-   > build step — just serve the `frontend/` folder with any static file server,
-   > e.g. VS Code Live Server or:
+   > build step. Use the bundled server so edits are never hidden by the
+   > browser cache:
 
    ```powershell
-   python -m http.server 5500 --directory frontend
+   python Build_Config_Scripts/serve_frontend.py 5500 --directory frontend
    ```
 
    Then open `http://localhost:5500/index.html` in Chrome/Edge. The page
@@ -80,10 +80,11 @@ category/word selection, TTS ("listen" buttons), Random Word and Custom Word
 modes, plus History and PDF report generation from `localStorage`.
 
 ```powershell
-python -m http.server 5500 --directory frontend
+python Build_Config_Scripts/serve_frontend.py 5500 --directory frontend
 ```
 
-Open `http://localhost:5500/index.html`.
+Open `http://localhost:5500/index.html`. The bundled server sends `no-store`
+headers, so a normal reload always picks up edited JS files.
 
 
 ## API

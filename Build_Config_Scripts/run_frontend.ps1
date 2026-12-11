@@ -23,10 +23,12 @@ Write-Host "Serving $SiteDir"
 Write-Host "FRONTEND_BIND = $env:FRONTEND_BIND"
 Write-Host "FRONTEND_PORT = $env:FRONTEND_PORT"
 Write-Host ""
-Write-Host "Open http://$($env:FRONTEND_BIND):$($env:FRONTEND_PORT)/index.html"
+Write-Host "Open http://$($env:FRONTEND_BIND):$($env:FRONTEND_PORT)/index.html?v=20261211-1"
+Write-Host "(the ?v=... part only busts an old browser cache; any reload is fine after that)"
 Write-Host "Use Chrome or Edge - the Web Speech API that transcribes when HuBERT is"
 Write-Host "off is not available in Firefox. The backend must be running on port 8000"
 Write-Host "(see run_backend.ps1). Press Ctrl+C to stop."
 Write-Host ""
 
-& $Python -m http.server $env:FRONTEND_PORT --bind $env:FRONTEND_BIND --directory $SiteDir
+$ServeScript = Join-Path $PSScriptRoot "serve_frontend.py"
+& $Python $ServeScript $env:FRONTEND_PORT --bind $env:FRONTEND_BIND --directory $SiteDir
