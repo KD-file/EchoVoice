@@ -18,7 +18,7 @@
         if (!raw) return;
         if (raw.settings) state.settings = { music: raw.settings.music !== false, sound: raw.settings.sound !== false };
         if (raw.profile) Object.assign(state.profile, raw.profile);
-        if (Array.isArray(raw.attempts)) state.attempts = raw.attempts;
+        if (Array.isArray(raw.attempts)) state.attempts = raw.attempts.map((a) => ({ ...a, stars: starsFor(a.accuracy) }));
       } catch (e) {}
     }
     const MOODS = [
@@ -218,7 +218,7 @@
     // 0 stars is a real outcome: an attempt the recognizer could not match at
     // all (0-30%) should not be rewarded with a participation star. A 0% score
     // showing "+1 star" was confusing for both child and therapist.
-    const starsFor = (acc) => (acc >= 85 ? 3 : acc >= 60 ? 2 : acc > 30 ? 1 : 0);
+    const starsFor = (acc) => (acc >= 78 ? 3 : acc >= 52 ? 2 : acc >= 26 ? 1 : 0);
     const wordName = (id) => id === 'custom' ? (state.customWord || 'Custom') : (WORDS.find((w) => w.id === id) || { word: id }).word;
     function getSelectedWord() {
       if (state.selectedWordId === 'custom') return { id: 'custom', word: state.customWord || 'Custom', phonetic: '/', emoji: '💬', description: 'Practice saying this word aloud.', bgClass: 'bg-indigo-50 border-indigo-200', badgeClass: 'bg-indigo-100 text-indigo-900' };
@@ -309,7 +309,7 @@
       y += 8;
       words.forEach((w) => {
         if (y > pageH - 20) { doc.addPage(); y = 20; }
-        const stars = w.avg >= 90 ? 3 : w.avg >= 75 ? 2 : 1;
+        const stars = starsFor(w.avg);
         doc.setFillColor(250, 250, 255);
         doc.setDrawColor(228, 228, 240);
         doc.setLineWidth(0.3);
@@ -397,7 +397,7 @@
         doc.setTextColor(...gray);
         doc.text(label, x + boxW / 2, y + 19, { align: 'center' });
       };
-      drawBox(margin, 'Avg Accuracy', avgAcc.toFixed(1) + '%', avgAcc >= 85 ? green : avgAcc >= 60 ? orange : red);
+      drawBox(margin, 'Avg Accuracy', avgAcc.toFixed(1) + '%', avgAcc >= 78 ? green : avgAcc >= 52 ? orange : red);
       drawBox(margin + boxW + 8, 'Avg WER', avgWer.toFixed(1) + '%', avgWer <= 15 ? green : avgWer <= 40 ? orange : red);
       drawBox(margin + 2 * (boxW + 8), 'Avg PER', avgPer.toFixed(1) + '%', avgPer <= 15 ? green : avgPer <= 40 ? orange : red);
       y += 32;
@@ -657,7 +657,7 @@ const binders = {};
       }
       recordAttempt(state.selectedWordId, accuracy, heard);
       state.practiceState = 'success';
-      if (state.settings.sound) { chime(); speakWord(accuracy >= 85 ? 'Very good!' : 'Nice try!'); }
+      if (state.settings.sound) { chime(); speakWord(accuracy >= 78 ? 'Very good!' : 'Nice try!'); }
       navigateTo('feedback');
       return true;
     }

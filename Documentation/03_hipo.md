@@ -92,8 +92,8 @@ flowchart TB
 | | |
 |---|---|
 | **Input** | Sacc |
-| **Process** | Choose a message by score. 90 to 100 gives "Very Good!" with a star animation. Below 30 gives "Let's Practice Together!" with a replay prompt. Scores in between get an encouraging message. |
-| **Output** | Feedback message and animation (to the child) |
+| **Process** | Turn Sacc into stars and a message: 78–100 = 3 stars ("Very Good!"), 52–77 = 2 stars ("Good Job!"), 26–51 = 1 star ("Nice Try!"), 0–25 = 0 stars ("Let's Try Again!" with a replay prompt). |
+| **Output** | Feedback message, stars, and animation (to the child) |
 
 ### 6.0 Store Session Data
 

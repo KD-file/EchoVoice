@@ -4,7 +4,7 @@ import { binders, escapeHtml, pages, render, renderInterfaceWithExternalGuide, r
 function renderHistoryScreen() {
   const rows = [...state.attempts].reverse().map((a) => {
     const time = new Date(a.ts).toLocaleTimeString();
-    const accColor = a.accuracy >= 90 ? 'text-emerald-700' : a.accuracy >= 75 ? 'text-amber-700' : 'text-rose-700';
+    const accColor = a.accuracy >= 78 ? 'text-emerald-700' : a.accuracy >= 52 ? 'text-amber-700' : 'text-rose-700';
     return `<tr class="border-b border-slate-200/80">
       <td class="py-2 px-3 font-bold text-slate-900">${escapeHtml(wordName(a.wordId))}</td>
       <td class="py-2 px-3 text-slate-700">${a.accuracy}%</td>

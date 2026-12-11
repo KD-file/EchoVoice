@@ -96,6 +96,17 @@ Open `http://localhost:5500/index.html`.
 | `GET /api/profile` | Latest saved child profile + latest session |
 | `GET /api/profiles` | List all saved child profiles |
 
+## Star scoring
+
+The feedback screen converts pronunciation accuracy (Sacc) into stars:
+
+| Accuracy | Stars | Message |
+|---|---|---|
+| 78–100 | ⭐⭐⭐ | Very Good! |
+| 52–77 | ⭐⭐ | Good Job! |
+| 26–51 | ⭐ | Nice Try! |
+| 0–25 | 0 | Let's Try Again! (with replay prompt) |
+
 ## Configuration
 
 All settings are environment variables (see `Build_Config_Scripts/echovoice.env`):

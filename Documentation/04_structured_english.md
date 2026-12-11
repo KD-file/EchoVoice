@@ -156,17 +156,19 @@ END PROCESS
 
 ```
 PROCESS GenerateFeedback (Sacc)
-  IF Sacc >= 90 THEN
-      DISPLAY "Very Good!" WITH star animation
-  ELSE IF Sacc >= 30 THEN
-      DISPLAY encouraging message
+  IF Sacc >= 78 THEN
+      DISPLAY "Very Good!" WITH 3 stars and star animation
+  ELSE IF Sacc >= 52 THEN
+      DISPLAY "Good Job!" WITH 2 stars
+  ELSE IF Sacc >= 26 THEN
+      DISPLAY "Nice Try!" WITH 1 star
   ELSE
-      DISPLAY "Let's Practice Together!" WITH replay prompt
+      DISPLAY "Let's Try Again!" WITH replay prompt
   ENDIF
 END PROCESS
 ```
 
-The manuscript gives wording only for 90 to 100 and below 30. The middle band wording (30 to 89) still has to be chosen.
+Star bands: 78–100 = 3, 52–77 = 2, 26–51 = 1, 0–25 = 0.
 
 ---
 
