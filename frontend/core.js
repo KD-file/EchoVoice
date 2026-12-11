@@ -199,33 +199,91 @@
     // Browsers only allow audio after a tap, so music starts on the first interaction.
     document.addEventListener('pointerdown', () => { if (state.settings.music) startMusic(); }, { passive: true });
 
+    // ---- Speech output: always the girl's voice -----------------------------
+    // Windows usually ships David (male, often the browser default), Mark
+    // (male) and Zira (female). getVoices() is also populated asynchronously;
+    // the old code could run before it returned anything and fall back to
+    // David. We wait for the list, rank known female names first, and never
+    // deliberately choose a male voice.
+    const FEMALE_VOICE_HINTS = [
+      'zira', 'aria', 'jenny', 'michelle', 'samantha', 'victoria', 'karen', 'moira',
+      'tessa', 'fiona', 'susan', 'hazel', 'heera', 'emily', 'serena', 'eva',
+      'catherine', 'linda', 'natasha', 'sonia', 'libby', 'maisie', 'olivia',
+      'amelie', 'joanna', 'salli', 'kimberly', 'ivy', 'female', 'woman', 'girl',
+      'child', 'kid',
+    ];
+    const MALE_VOICE_HINTS = [
+      'david', 'mark', 'george', 'guy', 'ryan', 'alex', 'daniel', 'fred', 'james',
+      'tom', 'thomas', 'oliver', 'brian', 'christopher', 'eric', 'roger', 'steffan',
+      'diego', 'jorge', 'carlos', 'paul', 'richard', 'aaron', 'arthur', 'liam',
+      'william', 'male voice',
+    ];
+    let voicesPromise = null;
+    function waitForVoices(timeoutMs = 2000) {
+      if (!('speechSynthesis' in window)) return Promise.resolve([]);
+      const ready = speechSynthesis.getVoices();
+      if (ready.length) return Promise.resolve(ready);
+      if (voicesPromise) return voicesPromise;
+      voicesPromise = new Promise((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          speechSynthesis.removeEventListener('voiceschanged', finish);
+          resolve(speechSynthesis.getVoices());
+        };
+        speechSynthesis.addEventListener('voiceschanged', finish, { once: true });
+        setTimeout(finish, timeoutMs);
+      }).then((voices) => { voicesPromise = null; return voices; });
+      return voicesPromise;
+    }
+    function pickFemaleVoice(voices) {
+      const list = (voices && voices.length)
+        ? voices
+        : (('speechSynthesis' in window) ? speechSynthesis.getVoices() : []);
+      const english = list.filter((v) => (v.lang || '').toLowerCase().startsWith('en'));
+      const pool = english.length ? english : list;
+      const isMale = (v) => MALE_VOICE_HINTS.some((h) => (v.name || '').toLowerCase().includes(h));
+      const female = pool.find((v) => !isMale(v) && FEMALE_VOICE_HINTS.some((h) => (v.name || '').toLowerCase().includes(h)));
+      if (female) return female;
+      // Unknown voice names: keep any voice that is not a known male one.
+      return pool.find((v) => !isMale(v)) || null;
+    }
     function getFemaleVoice() {
-      if (!('speechSynthesis' in window)) return null;
-      const voices = speechSynthesis.getVoices();
-      const childHints = ['child', 'kid', 'boy', 'girl', 'female', 'woman', 'zira', 'samantha', 'victoria', 'karen', 'moira', 'tessa', 'fiona'];
-      return voices.find((v) => childHints.some((h) => (v.name || '').toLowerCase().includes(h))) ||
-        voices.find((v) => (v.lang || '').toLowerCase().startsWith('en')) || null;
+      return pickFemaleVoice(('speechSynthesis' in window) ? speechSynthesis.getVoices() : []);
     }
     function duckMusic(lower) {
       const a = document.getElementById('bg-music');
       if (!a) return;
       a.volume = lower ? 0.12 : 0.35;
     }
-    function speakWord(text, fallbackLabel = '') {
+    let speakToken = 0;
+    async function speakWord(text, fallbackLabel = '') {
       if (!state.settings.sound) { showToast('Sound is turned Off in Settings.'); return; }
-      if ('speechSynthesis' in window) {
-        try {
-          speechSynthesis.cancel();
-          duckMusic(true);
-          const u = new SpeechSynthesisUtterance(text);
-          u.lang = 'en-US'; u.rate = 0.8; u.pitch = 1.8;
-          const v = getFemaleVoice();
-          if (v) u.voice = v;
-          u.onend = () => duckMusic(false);
-          u.onerror = () => duckMusic(false);
-          speechSynthesis.speak(u);
-        } catch (err) { duckMusic(false); showToast(`Speaking: ${text}`); }
-      } else { showToast(`Pronouncing: ${fallbackLabel || text}`); }
+      if (!('speechSynthesis' in window)) { showToast(`Pronouncing: ${fallbackLabel || text}`); return; }
+      const token = ++speakToken;
+      const voices = await waitForVoices();
+      // A newer tap/request superseded this one while we were waiting.
+      if (token !== speakToken || !state.settings.sound) return;
+      const voice = pickFemaleVoice(voices);
+      if (!voice) {
+        showToast('No girl voice is installed in this browser.');
+        return;
+      }
+      try {
+        speechSynthesis.cancel();
+        duckMusic(true);
+        const u = new SpeechSynthesisUtterance(text);
+        u.voice = voice;
+        u.lang = voice.lang || 'en-US';
+        // Slow enough to copy, a little brighter than Zira's default so it
+        // reads as the friendly girl guide without becoming hard to follow.
+        u.rate = 0.82;
+        u.pitch = 1.3;
+        u.onend = () => duckMusic(false);
+        u.onerror = () => duckMusic(false);
+        speechSynthesis.speak(u);
+      } catch (err) { duckMusic(false); showToast(`Speaking: ${text}`); }
     }
 
     /* ---------- Practice data -> report summary ---------- */
