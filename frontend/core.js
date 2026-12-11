@@ -531,7 +531,11 @@
         case 'exit': return { title: `Leaving so soon, ${userName}?`, instruction: 'Tap Cancel to keep practicing, or Logout to exit safely.' };
         case 'report': return { title: `Look how much you've practiced!`, instruction: 'See your Summary, Daily Report for today and yesterday, and your Weekly stars and clarity score.' };
         case 'history': return { title: `Your session history!`, instruction: 'Review every practice attempt and clear them if you want to start fresh.' };
-        case 'animals': return { title: `Welcome to Animals!`, instruction: 'Tap any animal card to hear its name and practice saying it out loud.' };
+        case 'animals': {
+          const category = state.selectedCategory || 'Animals';
+          const cardLabel = category === 'Basic Phrases' ? 'phrase' : category === 'Animals' ? 'animal' : 'word';
+          return { title: `Welcome to ${category}!`, instruction: `Tap any ${cardLabel} card to hear it and practice saying it out loud.` };
+        }
         case 'word-detail': return { title: `Let's practice saying "${wordItem.word}"!`, instruction: `Tap Hear to listen, then tap Try and say "${wordItem.word}".` };
         case 'feedback': return { title: stars === 3 ? `Yay! Three shiny stars for you!` : `Nice try, ${userName}!`, instruction: 'Tap Next to practice the next word, or Back to try this word again.' };
         default: return { title: `Hi, I'm ${guide.name}!`, instruction: 'Pick a card on the screen to start learning!' };
