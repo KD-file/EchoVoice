@@ -1,5 +1,5 @@
 /* EchoVoice — Category / Word list page. */
-import { WORDS, binders, navigateTo, pages, renderInterfaceWithExternalGuide, renderTopNav, screenContainer, shell, state } from '../core.js';
+import { WORDS, binders, navigateTo, pages, renderInterfaceWithExternalGuide, renderTopNav, screenContainer, shell, state } from './core.js';
 
 function renderAnimalsScreen() {
   const catWords = WORDS.filter((w) => w.category === state.selectedCategory);

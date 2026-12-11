@@ -1,5 +1,5 @@
 /* EchoVoice — Session History page. */
-import { binders, escapeHtml, pages, render, renderInterfaceWithExternalGuide, renderTopNav, saveStore, shell, showToast, state, wordName } from '../core.js';
+import { binders, escapeHtml, pages, render, renderInterfaceWithExternalGuide, renderTopNav, saveStore, shell, showToast, state, wordName } from './core.js';
 
 function renderHistoryScreen() {
   const rows = [...state.attempts].reverse().map((a) => {

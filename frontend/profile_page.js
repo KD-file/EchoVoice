@@ -1,5 +1,5 @@
 /* EchoVoice — Profile page. */
-import { binders, escapeHtml, pages, render, renderInterfaceWithExternalGuide, renderTopNav, saveStore, shell, state } from '../core.js';
+import { binders, escapeHtml, pages, render, renderInterfaceWithExternalGuide, renderTopNav, saveStore, shell, state } from './core.js';
 
 function renderProfileScreen() {
   const { name, age, gender, birthdate, editing, savedMessage } = state.profile;

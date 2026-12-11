@@ -1,5 +1,5 @@
 /* EchoVoice — Exit page. */
-import { pages, renderInterfaceWithExternalGuide, renderTopNav, shell } from '../core.js';
+import { pages, renderInterfaceWithExternalGuide, renderTopNav, shell } from './core.js';
 
 function renderExitScreen() {
   const inner = `

@@ -12,6 +12,7 @@
 $ErrorActionPreference = "Stop"
 
 $Root = Split-Path -Parent $PSScriptRoot
+$SiteDir = Join-Path $Root "frontend"
 $Python = Join-Path $Root ".venv\Scripts\python.exe"
 if (-not (Test-Path $Python)) { $Python = "python" }
 
@@ -56,7 +57,7 @@ Write-Host "Starting frontend..."
 $frontend = Start-Process -FilePath $Python `
     -ArgumentList "-m", "http.server", $env:FRONTEND_PORT,
                   "--bind", $env:FRONTEND_BIND,
-                  "--directory", $Root `
+                  "--directory", $SiteDir `
     -WorkingDirectory $Root -PassThru -WindowStyle Hidden
 
 # ---- wait for both ----

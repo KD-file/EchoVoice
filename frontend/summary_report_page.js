@@ -1,5 +1,5 @@
 /* EchoVoice — Summary Report page. */
-import { WORDS, attemptsOn, avg, binders, computeStreak, dayKey, escapeHtml, exportCsv, generateChildReportPDF, generateClinicianReportPDF, keyOffset, pages, render, renderInterfaceWithExternalGuide, renderTopNav, saveStore, shell, showToast, state, wordName } from '../core.js';
+import { WORDS, attemptsOn, avg, binders, computeStreak, dayKey, escapeHtml, exportCsv, generateChildReportPDF, generateClinicianReportPDF, keyOffset, pages, render, renderInterfaceWithExternalGuide, renderTopNav, saveStore, shell, showToast, state, wordName } from './core.js';
 
 /* REPORT — the game's summary (attempts, unique words, accuracy, WER, PER, best word) + daily + weekly */
 function dayCard(label, off, tone) {

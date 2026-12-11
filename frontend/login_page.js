@@ -1,5 +1,5 @@
 /* EchoVoice — Login page. */
-import { binders, escapeHtml, inputCls, navigateTo, pages, renderInterfaceWithExternalGuide, renderLogo, saveStore, shell, showToast, state } from '../core.js';
+import { binders, escapeHtml, inputCls, navigateTo, pages, renderInterfaceWithExternalGuide, renderLogo, saveStore, shell, showToast, state } from './core.js';
 
 function renderLoginScreen() {
   const inner = `

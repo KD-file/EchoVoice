@@ -1,5 +1,5 @@
 /* EchoVoice — Settings page. */
-import { binders, chime, pages, render, renderInterfaceWithExternalGuide, renderTopNav, saveStore, shell, showToast, speakWord, startMusic, state, stopMusic } from '../core.js';
+import { binders, chime, pages, render, renderInterfaceWithExternalGuide, renderTopNav, saveStore, shell, showToast, speakWord, startMusic, state, stopMusic } from './core.js';
 
 function toggleRow(id, title, sub, on, onColor) {
   return `

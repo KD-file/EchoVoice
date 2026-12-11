@@ -452,30 +452,54 @@ def _decode_with_ffmpeg(raw_bytes: bytes) -> "np.ndarray":
     return np.frombuffer(proc.stdout, dtype=np.float32).copy()
 
 
+def _resample_poly(waveform: "np.ndarray", orig_sr: int) -> "np.ndarray":
+    """Resample with SciPy instead of librosa.
+
+    librosa imports numba at import time, and on this Windows box Smart App
+    Control sometimes blocks numba's native extension. That made a plain WAV
+    upload fail with "Could not decode audio" even though the file itself was
+    fine. scipy.signal is already a hard dependency of the NumPy HuBERT engine
+    and has no native import tricks.
+    """
+    from math import gcd
+
+    from scipy.signal import resample_poly
+
+    factor = gcd(int(orig_sr), TARGET_SAMPLE_RATE)
+    return resample_poly(
+        waveform, TARGET_SAMPLE_RATE // factor, int(orig_sr) // factor
+    ).astype(np.float32)
+
+
 def _decode_audio(raw_bytes: bytes):
     """Decode browser-recorded audio (webm/ogg/wav/etc.) into a mono
     float32 waveform resampled to TARGET_SAMPLE_RATE.
 
-    Order: soundfile (wav/flac) -> ffmpeg (webm/opus/m4a) -> librosa.
+    Order: soundfile + SciPy (wav/flac/ogg-vorbis) -> ffmpeg (webm/opus/m4a,
+    which also downmixes and resamples) -> librosa (last resort only).
     """
     try:
         with io.BytesIO(raw_bytes) as buf:
             waveform, sr = sf.read(buf, dtype="float32")
+        if waveform.ndim > 1:
+            waveform = np.mean(waveform, axis=1)
+        if sr != TARGET_SAMPLE_RATE:
+            waveform = _resample_poly(waveform, sr)
+        return waveform.astype(np.float32)
     except Exception:
-        try:
-            # ffmpeg already resamples to TARGET_SAMPLE_RATE and downmixes.
-            return _decode_with_ffmpeg(raw_bytes).astype(np.float32)
-        except Exception:
-            with tempfile.NamedTemporaryFile(suffix=".webm", delete=True) as tmp:
-                tmp.write(raw_bytes)
-                tmp.flush()
-                waveform, sr = librosa.load(tmp.name, sr=None, mono=True)
+        pass
+
+    try:
+        # ffmpeg already resamples to TARGET_SAMPLE_RATE and downmixes.
+        return _decode_with_ffmpeg(raw_bytes).astype(np.float32)
+    except Exception:
+        with tempfile.NamedTemporaryFile(suffix=".webm", delete=True) as tmp:
+            tmp.write(raw_bytes)
+            tmp.flush()
+            waveform, sr = librosa.load(tmp.name, sr=TARGET_SAMPLE_RATE, mono=True)
 
     if waveform.ndim > 1:
         waveform = np.mean(waveform, axis=1)
-
-    if sr != TARGET_SAMPLE_RATE:
-        waveform = librosa.resample(waveform, orig_sr=sr, target_sr=TARGET_SAMPLE_RATE)
 
     return waveform.astype(np.float32)
 
@@ -603,6 +627,13 @@ async def transcribe(audio: UploadFile = File(...)):
         raise HTTPException(status_code=400, detail="Decoded audio was empty.")
 
     transcript = ASR_ENGINE.transcribe(waveform).strip().lower()
+    logger.info(
+        "transcribe: %.2fs audio, peak %.3f, %d uploaded bytes -> %r",
+        waveform.size / float(TARGET_SAMPLE_RATE),
+        float(np.max(np.abs(waveform))) if waveform.size else 0.0,
+        len(raw_bytes),
+        transcript,
+    )
 
     return TranscribeResponse(
         transcript=transcript,

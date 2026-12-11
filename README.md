@@ -11,9 +11,9 @@ phoneme-by-phoneme breakdown — then aggregates everything into a downloadable
 PDF report.
 
 - Frontend: single-page app (`index.html` + `script.js`) whose source lives in
-  `Source_Code/` — `core.js` plus one folder per screen (`home_page/`,
-  `session_history_page/`, `profile_page/`, `summary_report_page/`,
-  `settings_page/`, and the auth/practice screens)
+  `frontend/` — `core.js` plus one `*_page.js` file per screen (`home_page.js`,
+  `session_history_page.js`, `profile_page.js`, `summary_report_page.js`,
+  `settings_page.js`, and the auth/practice screens)
 - Backend: FastAPI service (`Source_Code/app.py`) exposing an ASR API backed by
   a HuBERT model fine-tuned on pediatric speech (PERCEPT-GFTA corpus)
 - Training: `Source_Code/hubert_percept_final (1).py` (runs in Google Colab)
@@ -22,8 +22,8 @@ PDF report.
 
 | Folder | Contents |
 |---|---|
-| `index.html`, `script.js` | Frontend shell and root entry shim (loads `Source_Code/script.js`) |
-| `Source_Code/` | Frontend source (`core.js`, `*_page/`), ASR backend (`app.py`), model training script |
+| `frontend/` | Frontend shell (`index.html`, `script.js`, `core.js`) + one `*_page.js` file per screen |
+| `Source_Code/` | ASR backend (`app.py`, `hubert_numpy.py`), model checkpoint, model training script |
 | `Documentation/` | SAD docs (DFD, structured chart, HIPO, structured English, pseudocode, ERD, data dictionary) + config management plan |
 | `Data_Schema/` | `schema.sql`, `word_bank.json`, sample attempt + API payload examples |
 | `Dependencies_Environment/` | `requirements.txt` |
@@ -62,11 +62,11 @@ PDF report.
 5. **Serve the frontend** (single-page app on `http://localhost:5500`)
 
    > The frontend is a static `index.html` (ES modules) and does not need a
-   > build step — just serve the repository root with any static file server,
+   > build step — just serve the `frontend/` folder with any static file server,
    > e.g. VS Code Live Server or:
 
    ```powershell
-   python -m http.server 5500
+   python -m http.server 5500 --directory frontend
    ```
 
    Then open `http://localhost:5500/index.html` in Chrome/Edge. The page
@@ -80,7 +80,7 @@ category/word selection, TTS ("listen" buttons), Random Word and Custom Word
 modes, plus History and PDF report generation from `localStorage`.
 
 ```powershell
-python -m http.server 5500
+python -m http.server 5500 --directory frontend
 ```
 
 Open `http://localhost:5500/index.html`.

@@ -208,7 +208,10 @@
     const dayKey = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
     const keyOffset = (off) => { const d = new Date(); d.setDate(d.getDate() - off); return dayKey(d); };
     const attemptsOn = (off) => state.attempts.filter((a) => dayKey(new Date(a.ts)) === keyOffset(off));
-    const starsFor = (acc) => (acc >= 90 ? 3 : acc >= 75 ? 2 : 1);
+    // 0 stars is a real outcome: an attempt the recognizer could not match at
+    // all (0-30%) should not be rewarded with a participation star. A 0% score
+    // showing "+1 star" was confusing for both child and therapist.
+    const starsFor = (acc) => (acc >= 85 ? 3 : acc >= 60 ? 2 : acc > 30 ? 1 : 0);
     const wordName = (id) => id === 'custom' ? (state.customWord || 'Custom') : (WORDS.find((w) => w.id === id) || { word: id }).word;
     function getSelectedWord() {
       if (state.selectedWordId === 'custom') return { id: 'custom', word: state.customWord || 'Custom', phonetic: '/', emoji: '💬', description: 'Practice saying this word aloud.', bgClass: 'bg-indigo-50 border-indigo-200', badgeClass: 'bg-indigo-100 text-indigo-900' };
@@ -217,10 +220,10 @@
     const avg = (arr, k) => (arr.length ? arr.reduce((s, a) => s + a[k], 0) / arr.length : 0);
     const totalStars = () => state.attempts.reduce((s, a) => s + a.stars, 0);
 
-    function recordAttempt(wordId, accuracy) {
+    function recordAttempt(wordId, accuracy, heard) {
       if (state.attempts.some((a) => a.demo)) state.attempts = state.attempts.filter((a) => !a.demo); // real practice replaces sample data
       if (accuracy === undefined) accuracy = Math.round(72 + Math.random() * 28); // simulated speech score
-      const att = { ts: Date.now(), wordId, accuracy, per: 100 - accuracy, wer: accuracy >= 80 ? 0 : 100, stars: starsFor(accuracy) };
+      const att = { ts: Date.now(), wordId, accuracy, heard: heard || '', per: 100 - accuracy, wer: accuracy >= 80 ? 0 : 100, stars: starsFor(accuracy) };
       state.attempts.push(att); state.lastAttempt = att; saveStore();
     }
     function seedDemo() {
@@ -580,10 +583,13 @@ const binders = {};
       const bind = binders[state.currentScreen];
       if (bind) bind();
     }
-    const ECHOVOICE_BACKEND_URL = 'http://localhost:8000';
+    // Keep the API on the same host the page was opened from. Using a hard-coded
+    // "localhost" mixed 127.0.0.1 and ::1 resolution and could fail on machines
+    // where the IPv6 loopback is tried first.
+    const ECHOVOICE_BACKEND_URL = `${location.protocol}//${location.hostname || '127.0.0.1'}:8000`;
     let backendAsrAvailable = false;
     let mediaRecorder = null, recordedChunks = [];
-    let isRecording = false, isProcessing = false;
+    let isRecording = false, isProcessing = false, isStartingRecording = false;
 
     async function checkBackend() {
       try {
@@ -630,25 +636,28 @@ const binders = {};
     }
 
     async function analyzeAndRecord(target, spokenText) {
+      const heard = String(spokenText || '').trim().toLowerCase();
+      if (!heard) return false;
       const targetPhonemes = await phonemize(target);
-      const spokenPhonemes = await phonemize(spokenText);
+      const spokenPhonemes = await phonemize(heard);
       let per = 100, accuracy = 0;
       if (targetPhonemes.length && spokenPhonemes.length) {
         const r = levenshteinAlign(targetPhonemes, spokenPhonemes);
-        per = ((r.subs + r.dels + r.ins) / targetPhonemes.length) * 100;
-        accuracy = Math.max(0, 100 - per);
-      } else if (target.toLowerCase() === spokenText.toLowerCase()) {
+        per = Math.min(100, ((r.subs + r.dels + r.ins) / targetPhonemes.length) * 100);
+        accuracy = Math.round(Math.max(0, 100 - per));
+      } else if (target.trim().toLowerCase() === heard) {
         accuracy = 100; per = 0;
       }
-      recordAttempt(state.selectedWordId, accuracy);
+      recordAttempt(state.selectedWordId, accuracy, heard);
       state.practiceState = 'success';
       if (state.settings.sound) { chime(); speakWord(accuracy >= 85 ? 'Very good!' : 'Nice try!'); }
       navigateTo('feedback');
+      return true;
     }
 
-    async function transcribeBlob(blob) {
+    async function transcribeBlob(blob, extension) {
       const form = new FormData();
-      form.append('audio', blob, 'attempt.webm');
+      form.append('audio', blob, `attempt.${extension || 'webm'}`);
       const res = await fetch(`${ECHOVOICE_BACKEND_URL}/api/transcribe`, { method: 'POST', body: form });
       if (res.status === 503) throw new Error('model unavailable');
       if (!res.ok) throw new Error('transcribe failed');
@@ -656,34 +665,128 @@ const binders = {};
       return data.transcript || '';
     }
 
-    function startRecordingAttempt() {
-      if (isRecording || isProcessing) return;
-      state.practiceState = 'listening'; render();
-      navigator.mediaDevices.getUserMedia({ audio: true }).then((stream) => {
+    function recordingExtension(mimeType) {
+      const t = String(mimeType || '');
+      if (t.includes('ogg')) return 'ogg';
+      if (t.includes('mp4') || t.includes('m4a')) return 'm4a';
+      if (t.includes('wav')) return 'wav';
+      return 'webm';
+    }
+
+    // Record one spoken attempt. The old version rendered "Listening..." and
+    // started the 2 s timer before getUserMedia resolved, so on a cold start the
+    // permission prompt (or the turn-on delay of the microphone) ate most or all
+    // of the word and the model only heard silence. Now we open the mic first,
+    // wait for the child to start speaking, and stop shortly after they finish.
+    async function startRecordingAttempt() {
+      if (isRecording || isProcessing || isStartingRecording) return;
+      isStartingRecording = true;
+      try {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+          showToast('This browser cannot record audio. Please use Chrome or Edge.');
+          return;
+        }
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+        });
+
         recordedChunks = [];
         const mt = ['audio/webm', 'audio/ogg', 'audio/mp4'].find(t => window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t));
         mediaRecorder = mt ? new MediaRecorder(stream, { mimeType: mt }) : new MediaRecorder(stream);
         mediaRecorder.ondataavailable = (e) => { if (e.data && e.data.size > 0) recordedChunks.push(e.data); };
-        mediaRecorder.onstop = async () => {
-          stream.getTracks().forEach(t => t.stop());
-          const blob = new Blob(recordedChunks, { type: mediaRecorder.mimeType || 'audio/webm' });
-          isProcessing = true;
+
+        // Lightweight silence detection: stop ~0.9 s after the child stops
+        // talking, with a hard cap so a noisy room cannot record forever.
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        let audioCtx = null, rafId = null;
+        if (AudioCtx) {
           try {
-            const transcript = await transcribeBlob(blob);
-            if (!transcript) { showToast("Didn't catch that. Try again!"); state.practiceState = 'idle'; render(); return; }
+            audioCtx = new AudioCtx();
+            const source = audioCtx.createMediaStreamSource(stream);
+            const analyser = audioCtx.createAnalyser();
+            analyser.fftSize = 1024;
+            analyser.smoothingTimeConstant = 0.2;
+            source.connect(analyser);
+            // Chrome may create the context suspended when it was not created
+            // inside the original click handler; without this the analyser
+            // always reads zeros and the recording runs to the 6 s cap.
+            if (audioCtx.state === 'suspended') { audioCtx.resume().catch(() => {}); }
+            const samples = new Float32Array(analyser.fftSize);
+            const startedAt = Date.now();
+            let heardVoiceAt = 0, lastVoiceAt = 0;
+            const stopRecorder = () => {
+              if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+              if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop();
+            };
+            const tick = () => {
+              try {
+                analyser.getFloatTimeDomainData(samples);
+                let sum = 0;
+                for (let i = 0; i < samples.length; i++) sum += samples[i] * samples[i];
+                const rms = Math.sqrt(sum / samples.length);
+                const now = Date.now();
+                const elapsed = now - startedAt;
+                if (rms > 0.02) { if (!heardVoiceAt) heardVoiceAt = now; lastVoiceAt = now; }
+                if (heardVoiceAt && now - lastVoiceAt > 900) { stopRecorder(); return; }        // spoke, then paused
+                if (!heardVoiceAt && elapsed > 4000) { stopRecorder(); return; }               // no speech at all
+                if (elapsed > 6000) { stopRecorder(); return; }                                // hard cap
+                rafId = requestAnimationFrame(tick);
+              } catch (err) {
+                stopRecorder();
+              }
+            };
+            rafId = requestAnimationFrame(tick);
+          } catch (err) {
+            if (audioCtx) { try { audioCtx.close(); } catch (e) {} audioCtx = null; }
+          }
+        }
+        // Fallback if WebAudio analysis is unavailable: record a flat 4 s.
+        const fallbackTimer = audioCtx ? null : setTimeout(() => {
+          if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop();
+        }, 4000);
+
+        mediaRecorder.onstop = async () => {
+          if (fallbackTimer) clearTimeout(fallbackTimer);
+          if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+          stream.getTracks().forEach(t => t.stop());
+          if (audioCtx) { try { audioCtx.close(); } catch (e) {} audioCtx = null; }
+          isRecording = false;
+
+          const mimeType = mediaRecorder.mimeType || 'audio/webm';
+          const blob = new Blob(recordedChunks, { type: mimeType });
+          if (!blob.size) { showToast("Didn't catch that. Try again!"); state.practiceState = 'idle'; render(); return; }
+
+          isProcessing = true;
+          state.practiceState = 'processing'; render();
+          try {
+            const transcript = await transcribeBlob(blob, recordingExtension(mimeType));
             const target = getSelectedWord().word;
+            console.info('[EchoVoice ASR]', `heard=${JSON.stringify(transcript)}`, `target=${JSON.stringify(target)}`, `bytes=${blob.size}`);
+            if (!transcript) { showToast("Didn't catch that. Try again!"); state.practiceState = 'idle'; render(); return; }
             await analyzeAndRecord(target, transcript);
           } catch (err) {
+            console.warn('[EchoVoice ASR] transcribe failed:', err);
             showToast('Could not reach the speech recognizer. Please try again.');
             state.practiceState = 'idle'; render();
           } finally {
             isProcessing = false;
           }
         };
+
         mediaRecorder.start();
         isRecording = true;
-        setTimeout(() => { if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop(); isRecording = false; }, 2000);
-      }).catch(() => { showToast('Microphone access denied.'); state.practiceState = 'idle'; render(); });
+        // Only now is the microphone actually live, so this is when the child
+        // should be asked to speak.
+        state.practiceState = 'listening'; render();
+      } catch (err) {
+        console.warn('[EchoVoice ASR] microphone setup failed:', err);
+        showToast(err && err.name === 'NotAllowedError'
+          ? 'Microphone access denied. Allow it in the browser and try again.'
+          : 'Could not start the microphone. Please try again.');
+        state.practiceState = 'idle'; render();
+      } finally {
+        isStartingRecording = false;
+      }
     }
     function bindSharedScreenEvents() {
       const menuBtn = document.getElementById('btn-menu'), menu = document.getElementById('quick-menu');

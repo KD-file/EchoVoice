@@ -1,5 +1,5 @@
 /* EchoVoice — Home page. */
-import { CATEGORIES, binders, navigateTo, pages, renderInterfaceWithExternalGuide, renderTopNav, screenContainer, shell, showToast, speakWord, state } from '../core.js';
+import { CATEGORIES, binders, navigateTo, pages, renderInterfaceWithExternalGuide, renderTopNav, screenContainer, shell, showToast, speakWord, state } from './core.js';
 
 function renderHomeScreen() {
   const cards = CATEGORIES.map((cat) => `

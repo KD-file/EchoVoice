@@ -1,5 +1,5 @@
 /* EchoVoice — Sign up page. */
-import { binders, inputCls, navigateTo, pages, renderInterfaceWithExternalGuide, renderLogo, saveStore, shell, showToast, state } from '../core.js';
+import { binders, inputCls, navigateTo, pages, renderInterfaceWithExternalGuide, renderLogo, saveStore, shell, showToast, state } from './core.js';
 
 function renderSignupScreen() {
   const inner = `

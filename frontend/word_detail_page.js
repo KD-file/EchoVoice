@@ -1,9 +1,15 @@
 /* EchoVoice — Word practice page. */
-import { binders, escapeHtml, getSelectedWord, pages, renderInterfaceWithExternalGuide, renderTopNav, shell, speakWord, startRecordingAttempt, state } from '../core.js';
+import { binders, escapeHtml, getSelectedWord, pages, renderInterfaceWithExternalGuide, renderTopNav, shell, speakWord, startRecordingAttempt, state } from './core.js';
 
 function renderWordDetailScreen() {
   const w = getSelectedWord();
   const listening = state.practiceState === 'listening';
+  const processing = state.practiceState === 'processing';
+  const status = processing
+    ? `<div class="w-full px-4 py-3 rounded-2xl bg-slate-700 text-white font-bold text-sm flex items-center justify-center gap-2.5 listening-pulse"><span class="text-lg">⏳</span><span>Checking what I heard...</span></div>`
+    : listening
+      ? `<div class="w-full px-4 py-3 rounded-2xl bg-indigo-600 text-white font-bold text-sm flex items-center justify-center gap-2.5 listening-pulse"><span class="text-lg">🎙️</span><span>Listening... Say "${w.word}" now!</span></div>`
+      : `<div class="w-full px-4 py-2.5 rounded-2xl bg-white border border-slate-200 text-slate-700 font-semibold text-xs sm:text-sm text-center">Tap <strong>Hear</strong> to listen, then tap <strong>Try</strong> and speak!</div>`;
   const inner = `
     <div>
       <div class="flex items-center justify-between gap-2 mb-4">
@@ -21,12 +27,10 @@ function renderWordDetailScreen() {
             <div><span class="text-xs font-bold uppercase tracking-wider text-slate-500 block">Phonetic Guide</span><span class="font-display text-2xl font-bold text-indigo-900 tracking-wide">${w.phonetic}</span></div>
             <span class="px-3 py-1 rounded-xl bg-indigo-50 text-indigo-800 text-xs font-bold">Say: "${w.word}"</span>
           </div>
-          <div aria-live="polite">${listening
-            ? `<div class="w-full px-4 py-3 rounded-2xl bg-indigo-600 text-white font-bold text-sm flex items-center justify-center gap-2.5 listening-pulse"><span class="text-lg">🎙️</span><span>Listening... Say "${w.word}" now!</span></div>`
-            : `<div class="w-full px-4 py-2.5 rounded-2xl bg-white border border-slate-200 text-slate-700 font-semibold text-xs sm:text-sm text-center">Tap <strong>Hear</strong> to listen, then tap <strong>Try</strong> and speak!</div>`}</div>
+          <div aria-live="polite">${status}</div>
           <div class="grid grid-cols-2 gap-3.5">
             <button type="button" id="btn-hear-word" class="btn-tactile py-3.5 px-4 rounded-2xl bg-sky-500 hover:bg-sky-600 text-white font-bold text-base sm:text-lg shadow-tactile flex items-center justify-center gap-2"><span aria-hidden="true">🔊</span><span>Hear</span></button>
-            <button type="button" id="btn-try-word" class="btn-tactile py-3.5 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-base sm:text-lg shadow-tactile flex items-center justify-center gap-2"><span aria-hidden="true">🎤</span><span>${listening ? 'Listening...' : 'Try'}</span></button>
+            <button type="button" id="btn-try-word" class="btn-tactile py-3.5 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-base sm:text-lg shadow-tactile flex items-center justify-center gap-2 disabled:opacity-60" ${processing ? 'disabled' : ''}><span aria-hidden="true">🎤</span><span>${processing ? 'Checking...' : listening ? 'Listening...' : 'Try'}</span></button>
           </div>
         </div>
       </div>
@@ -41,7 +45,7 @@ export function bindWordDetailScreen() {
   if (hear) hear.addEventListener('click', () => { const w = getSelectedWord(); speakWord(`${w.word}. ${w.description}`, w.soundCue); });
   const tryBtn = document.getElementById('btn-try-word');
   if (tryBtn) tryBtn.addEventListener('click', () => {
-    if (state.practiceState === 'listening') return;
+    if (state.practiceState === 'listening' || state.practiceState === 'processing') return;
     startRecordingAttempt();
   });
 }
