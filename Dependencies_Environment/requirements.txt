@@ -14,7 +14,7 @@ numpy>=1.26
 
 # Grapheme-to-phoneme. The trainer (hubert_percept_final.py) converts text to
 # ARPAbet with g2p_en, so the backend must use the same library or PER is not
-# comparable to the validated PER. The bundled Source_Code/phonemes.json covers
+# comparable to the validated PER. The bundled Source_Code/backend/phonemes.json covers
 # the word bank offline; g2p_en handles any other word.
 # One-time NLTK data (CMUdict) after installing:
 #   python -c "import nltk; nltk.download('averaged_perceptron_tagger_eng'); nltk.download('cmudict')"

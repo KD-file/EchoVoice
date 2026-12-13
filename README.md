@@ -14,15 +14,15 @@ PDF report.
   `Source_Code/frontend/` — `core.js` plus one `*_page.js` file per screen
   (`home_page.js`, `session_history_page.js`, `profile_page.js`,
   `summary_report_page.js`, `settings_page.js`, and the auth/practice screens)
-- Backend: FastAPI service (`Source_Code/app.py`) exposing an ASR API backed by
-  a HuBERT model fine-tuned on pediatric speech (PERCEPT-GFTA corpus)
+- Backend: FastAPI service (`Source_Code/backend/app.py`) exposing an ASR API
+  backed by a HuBERT model fine-tuned on pediatric speech (PERCEPT-GFTA corpus)
 - Training: `Source_Code/hubert_percept_final (1).py` (runs in Google Colab)
 
 ## Repository layout
 
 | Folder | Contents |
 |---|---|
-| `Source_Code/` | ASR backend (`app.py`, `hubert_numpy.py`) and model training script |
+| `Source_Code/backend/` | FastAPI ASR service (`app.py`, `hubert_numpy.py`, `phonemes.json`) + runtime SQLite DB |
 | `Source_Code/frontend/` | Frontend shell (`index.html`, `script.js`, `core.js`) + one `*_page.js` file per screen |
 | `Source_Code/asr-model/` | Fine-tuned HuBERT checkpoint — **not in Git** (≈1.2 GB), see below |
 | `Documentation/` | SAD docs (DFD, structured chart, HIPO, structured English, pseudocode, ERD, data dictionary) + config management plan |
@@ -54,8 +54,9 @@ PDF report.
    Copy `Build_Config_Scripts/echovoice.env.example` to
    `Build_Config_Scripts/echovoice.env` and adjust the model path, CORS
    origins, port, and database path. `run_backend.ps1` loads this file
-   automatically. Child profiles are saved to `Source_Code/echovoice.db` (a
-   SQLite file) unless `ECHOVOICE_DB_PATH` is overridden.
+   automatically. Child profiles are saved to
+   `Source_Code/backend/echovoice.db` (a SQLite file) unless
+   `ECHOVOICE_DB_PATH` is overridden.
 
 4. **Start the backend** (FastAPI ASR service on `http://localhost:8000`)
 
@@ -121,8 +122,9 @@ All settings are environment variables (see `Build_Config_Scripts/echovoice.env`
 | Variable | Default | Purpose |
 |---|---|---|
 | `ECHOVOICE_MODEL_DIR` | `Source_Code/asr-model` | Fine-tuned checkpoint path (not in Git) |
+| `ECHOVOICE_ASR_ENGINE` | `numpy` | `numpy`, `torch`, or `auto` — which HuBERT engine runs |
 | `ECHOVOICE_CORS_ORIGINS` | `*` | Allowed frontend origins |
-| `ECHOVOICE_DB_PATH` | `./Source_Code/echovoice.db` | SQLite database for saved child profiles |
+| `ECHOVOICE_DB_PATH` | `Source_Code/backend/echovoice.db` | SQLite database for saved child profiles |
 | `PORT` | `8000` | Backend listen port |
 
 ## Documentation

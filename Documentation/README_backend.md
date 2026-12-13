@@ -45,9 +45,9 @@ to Google Drive) onto the machine that will run this backend, as
 ## 2. Install dependencies
 
 ```bash
-cd Source_Code                              # app.py lives in Source_Code/
-python -m venv ../.venv && source ../.venv/bin/activate   # optional but recommended
-pip install -r ../Dependencies_Environment/requirements.txt
+cd Source_Code/backend                      # app.py lives here
+python -m venv ../../.venv && source ../../.venv/bin/activate   # optional but recommended
+pip install -r ../../Dependencies_Environment/requirements.txt
 ```
 
 You'll also need `ffmpeg` on the system PATH (used to decode the
@@ -63,9 +63,10 @@ brew install ffmpeg
 ## 3. Run the server
 
 ```bash
-export ECHOVOICE_MODEL_DIR=/absolute/path/to/asr-model   # the folder from step 1
+export ECHOVOICE_MODEL_DIR=../asr-model   # the folder from step 1
+export ECHOVOICE_ASR_ENGINE=numpy         # default; torch/auto to prefer transformers
 export ECHOVOICE_CORS_ORIGINS="*"   # or e.g. "https://your-frontend-domain.com"
-uvicorn app:app --host 0.0.0.0 --port 8000   # run from inside Source_Code/
+uvicorn app:app --host 0.0.0.0 --port 8000   # run from inside Source_Code/backend/
 ```
 
 If `ECHOVOICE_MODEL_DIR` isn't set or doesn't contain a checkpoint, the
@@ -78,21 +79,22 @@ Check it's up:
 
 ```bash
 curl http://localhost:8000/api/health
-# {"status":"ok","device":"cuda","model_source":"/abs/path/asr-model","fine_tuned":true}
+# {"status":"ok","engine":"numpy","device":"cpu (numpy)","model_source":"/abs/path/asr-model","fine_tuned":true}
 ```
 
 ## 4. Point the frontend at it
 
-`index.html` has been updated to call this API. Near the top of its
-`<script>` block:
+The frontend calls this API from `Source_Code/frontend/core.js`:
 
 ```js
-const ECHOVOICE_BACKEND_URL = 'http://localhost:8000';
+const ECHOVOICE_BACKEND_URL = `${location.protocol}//${location.hostname || '127.0.0.1'}:8000`;
 ```
 
-Change this to wherever you deploy the backend (e.g. an EC2/Render/Fly.io
-URL). If the frontend is served from a different origin than the backend,
-make sure `ECHOVOICE_CORS_ORIGINS` on the server includes that origin.
+That means opening the app on `localhost:5500` or `127.0.0.1:5500` both reach
+the backend on the same host at port 8000. If you deploy the backend
+elsewhere (e.g. an EC2/Render/Fly.io URL), change that line to its URL. If the
+frontend is served from a different origin than the backend, make sure
+`ECHOVOICE_CORS_ORIGINS` on the server includes that origin.
 
 ## 5. Deploying
 

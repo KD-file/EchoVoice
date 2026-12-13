@@ -5,13 +5,14 @@
 #                           entirely and let the browser Web Speech API transcribe.
 #                           Set to 1 to switch back to the HuBERT pipeline.
 #   ECHOVOICE_MODEL_DIR     folder saved by trainer.save_model() (Source_Code/asr-model)
+#   ECHOVOICE_ASR_ENGINE    numpy (default) | torch | auto
 #   ECHOVOICE_CORS_ORIGINS  comma-separated allowed origins, default "*"
 #   PORT                    listen port, default 8000
 
 $ErrorActionPreference = "Stop"
 
 $Root = Split-Path -Parent $PSScriptRoot
-$AppDir = Join-Path $Root "Source_Code"
+$AppDir = Join-Path $Root "Source_Code\backend"
 $Python = Join-Path $Root ".venv\Scripts\python.exe"
 $DefaultModel = Join-Path $Root "Source_Code\asr-model"
 
@@ -39,6 +40,7 @@ $Port = if ($env:PORT) { $env:PORT } else { "8000" }
 
 Write-Host "ECHOVOICE_ENABLE_ASR   = $env:ECHOVOICE_ENABLE_ASR  (1 = HuBERT loaded, 0 = browser Web Speech API)"
 Write-Host "ECHOVOICE_MODEL_DIR    = $env:ECHOVOICE_MODEL_DIR"
+Write-Host "ECHOVOICE_ASR_ENGINE   = $(if ($env:ECHOVOICE_ASR_ENGINE) { $env:ECHOVOICE_ASR_ENGINE } else { 'numpy' })"
 Write-Host "ECHOVOICE_CORS_ORIGINS = $env:ECHOVOICE_CORS_ORIGINS"
 Write-Host "PORT                   = $Port"
 

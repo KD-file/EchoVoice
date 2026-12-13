@@ -13,7 +13,7 @@ asr-model/
 Build_Config_Scripts/echovoice.env
 
 # Runtime SQLite database (recreated on startup)
-Source_Code/echovoice.db
+Source_Code/backend/echovoice.db
 
 # OS junk
 .DS_Store

@@ -2,7 +2,7 @@
 
 Language-neutral pseudocode for the algorithmically interesting modules.
 Frontend items correspond to functions in `index.html`; backend items
-correspond to `Source_Code/app.py`.
+correspond to `Source_Code/backend/app.py`.
 
 ---
 

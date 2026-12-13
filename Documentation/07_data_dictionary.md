@@ -1,6 +1,6 @@
 # Data Dictionary — EchoVoice
 
-Covers the entities in `06_erd.md`, how they are stored (SQLite and localStorage, as in the manuscript and `01_DFD.md`), and the backend API in `Source_Code/app.py`.
+Covers the entities in `06_erd.md`, how they are stored (SQLite and localStorage, as in the manuscript and `01_DFD.md`), and the backend API in `Source_Code/backend/app.py`.
 
 ---
 
@@ -149,7 +149,7 @@ Note: the older prototype stored `childName` and `childAge`. The manuscript uses
 
 ---
 
-## 3. API Payloads (`Source_Code/app.py`)
+## 3. API Payloads (`Source_Code/backend/app.py`)
 
 This is the backend as it exists now. The `/api/profile` endpoints persist participant/session records in SQLite (D2). Full per-attempt persistence (ATTEMPT, PHONEME_ALIGNMENT, REPORT) is not yet implemented in the backend.
 

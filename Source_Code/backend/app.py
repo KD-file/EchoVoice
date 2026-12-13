@@ -15,7 +15,7 @@ POST /api/transcribe    -> multipart "audio" file  ->  {"transcript": "..."}
 Run
 ---
     pip install -r requirements.txt
-    export ECHOVOICE_MODEL_DIR=./asr-model   # path saved by trainer.save_model()
+    export ECHOVOICE_MODEL_DIR=../asr-model   # path saved by trainer.save_model()
     uvicorn app:app --host 0.0.0.0 --port 8000
 
 See README.md for full setup instructions, including how to export the
@@ -138,6 +138,19 @@ ASR_ENABLED = os.environ.get("ECHOVOICE_ENABLE_ASR", "0").strip().lower() in (
     "on",
 )
 
+# Which HuBERT implementation to run. "numpy" (the default) uses the bundled
+# HuBERT-CTC engine, which works on any CPU and is not affected by Windows
+# Smart App Control blocking torch's DLLs. "torch" prefers the transformers
+# path (GPU-capable) and falls back to NumPy if it cannot load. "auto" does the
+# same torch-first choice as "torch".
+ASR_ENGINE_PREF = os.environ.get("ECHOVOICE_ASR_ENGINE", "numpy").strip().lower()
+if ASR_ENGINE_PREF not in ("auto", "numpy", "torch"):
+    logger.warning(
+        "Unknown ECHOVOICE_ASR_ENGINE=%r; using the NumPy engine.",
+        ASR_ENGINE_PREF,
+    )
+    ASR_ENGINE_PREF = "numpy"
+
 ML_DEPS_OK = False
 librosa = np = sf = torch = AutoModelForCTC = AutoProcessor = None
 
@@ -178,8 +191,13 @@ if ASR_ENABLED:
 #
 # Directory where trainer.save_model()/trainer.save_pretrained() wrote the
 # fine-tuned checkpoint (this is training_args.output_dir, "./asr-model",
-# in hubert_percept_final.py). Override with the ECHOVOICE_MODEL_DIR env var.
-FINE_TUNED_MODEL_DIR = os.environ.get("ECHOVOICE_MODEL_DIR", "./asr-model")
+# in hubert_percept_final.py). The default resolves to the sibling
+# Source_Code/asr-model folder, so it works no matter where the server is
+# launched from. Override with the ECHOVOICE_MODEL_DIR env var.
+_DEFAULT_MODEL_DIR = os.path.normpath(
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "asr-model")
+)
+FINE_TUNED_MODEL_DIR = os.environ.get("ECHOVOICE_MODEL_DIR", _DEFAULT_MODEL_DIR)
 
 # Used only if no fine-tuned checkpoint is found, so the API still starts
 # during development. Real deployments should always point
@@ -278,13 +296,13 @@ class _NumpyEngine:
 def _load_model():
     """Load the acoustic model into a small engine object (or return None).
 
-    Order of preference:
-      1. torch + transformers, which is the canonical HubertForCTC path.
-      2. The bundled NumPy implementation, used when torch cannot be imported
-         or fails to load (e.g. Smart App Control blocking torch's DLLs).
+    The engine follows ``ECHOVOICE_ASR_ENGINE``:
+      * ``numpy`` (default) - the bundled NumPy HuBERT-CTC implementation.
+      * ``torch`` / ``auto`` - transformers first, NumPy if torch cannot load.
 
-    Returning ``None`` leaves phonemization and the profile APIs working and
-    makes /api/transcribe answer 503.
+    A missing checkpoint still falls back to the base torch model when torch is
+    installed. Returning ``None`` leaves phonemization and the profile APIs
+    working and makes /api/transcribe answer 503.
     """
     if not ASR_ENABLED:
         logger.info(
@@ -298,6 +316,11 @@ def _load_model():
         return None
 
     has_checkpoint = os.path.isdir(FINE_TUNED_MODEL_DIR) and bool(os.listdir(FINE_TUNED_MODEL_DIR))
+    use_torch = (
+        ASR_ENGINE_PREF in ("auto", "torch")
+        and torch is not None
+        and AutoModelForCTC is not None
+    )
 
     if not has_checkpoint:
         if torch is None:
@@ -323,7 +346,7 @@ def _load_model():
             logger.exception("Failed to load the base model '%s'", BASE_MODEL_ID)
             return None
 
-    if torch is not None and AutoModelForCTC is not None:
+    if use_torch:
         try:
             logger.info("Loading fine-tuned checkpoint with torch from '%s'", FINE_TUNED_MODEL_DIR)
             processor = AutoProcessor.from_pretrained(FINE_TUNED_MODEL_DIR)
@@ -337,6 +360,10 @@ def _load_model():
                 "NumPy HuBERT engine.",
                 exc,
             )
+    elif ASR_ENGINE_PREF == "numpy":
+        logger.info(
+            "ECHOVOICE_ASR_ENGINE=numpy; loading the checkpoint with the NumPy engine."
+        )
     else:
         logger.info("torch unavailable; loading HuBERT with the NumPy engine.")
 
@@ -389,6 +416,7 @@ class HealthResponse(BaseModel):
     model_available: bool
     asr_enabled: bool
     engine: str = "disabled"
+    engine_preference: str = "numpy"
     g2p_available: bool
     bundled_words: int
     phonemizer_inventory: str
@@ -576,12 +604,17 @@ def health():
     # its absence is reported but is not a degraded service.
     return HealthResponse(
         status="ok",
-        device=str(device) if torch is not None else "cpu (numpy, torch blocked)",
+        device=(
+            "cpu (numpy)"
+            if ASR_ENGINE_KIND == "numpy"
+            else (str(device) if device is not None else "cpu")
+        ),
         model_source=MODEL_SOURCE,
         fine_tuned=USING_FINE_TUNED,
         model_available=MODEL_AVAILABLE,
         asr_enabled=ASR_ENABLED,
         engine=ASR_ENGINE_KIND,
+        engine_preference=ASR_ENGINE_PREF,
         **phonemizer_status(),
     )
 

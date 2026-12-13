@@ -43,8 +43,9 @@ $BackendUrl = "http://127.0.0.1:$($env:PORT)"
 $FrontendVersion = "20261211-1"
 $FrontendUrl = "http://$($env:FRONTEND_BIND):$($env:FRONTEND_PORT)/index.html?v=$FrontendVersion"
 
+$EnginePref = if ($env:ECHOVOICE_ASR_ENGINE) { $env:ECHOVOICE_ASR_ENGINE } else { "numpy" }
 Write-Host "EchoVoice"
-Write-Host "  ASR engine   = $(if ($env:ECHOVOICE_ENABLE_ASR -eq '1') { 'HuBERT (backend)' } else { 'browser Web Speech API' })"
+Write-Host "  ASR engine   = $(if ($env:ECHOVOICE_ENABLE_ASR -eq '1') { "HuBERT ($EnginePref)" } else { 'browser Web Speech API' })"
 Write-Host "  backend      = $BackendUrl"
 Write-Host "  frontend     = $FrontendUrl"
 Write-Host ""
@@ -52,7 +53,7 @@ Write-Host ""
 # ---- backend ----
 Write-Host "Starting backend..."
 $backend = Start-Process -FilePath $Python `
-    -ArgumentList "-m", "uvicorn", "app:app", "--app-dir", (Join-Path $Root "Source_Code"),
+    -ArgumentList "-m", "uvicorn", "app:app", "--app-dir", (Join-Path $Root "Source_Code\backend"),
                   "--host", "0.0.0.0", "--port", $env:PORT `
     -WorkingDirectory $Root -PassThru -WindowStyle Hidden
 

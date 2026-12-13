@@ -1,5 +1,5 @@
 {
-  "description": "Sample API payloads for the EchoVoice backend (Source_Code/app.py). Matches Documentation/07_data_dictionary.md section 3.",
+  "description": "Sample API payloads for the EchoVoice backend (Source_Code/backend/app.py). Matches Documentation/07_data_dictionary.md section 3.",
   "endpoints": [
     { "method": "GET", "path": "/api/health" },
     { "method": "POST", "path": "/api/transcribe", "content_type": "multipart/form-data" }

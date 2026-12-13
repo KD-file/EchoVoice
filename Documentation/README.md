@@ -2,7 +2,7 @@
 
 This folder is the structured-analysis-and-design (SAD) documentation set for
 **EchoVoice**, the phoneme-level speech assessment app for children
-(`index.html` frontend + `Source_Code/app.py` FastAPI service running a HuBERT
+(`Source_Code/frontend/index.html` + `Source_Code/backend/app.py` FastAPI service running a HuBERT
 model fine-tuned on the PERCEPT-GFTA corpus). It's meant to sit alongside the
 implementation and the manuscript as the formal design record — each diagram
 type answers a different question about the same system, using the classic

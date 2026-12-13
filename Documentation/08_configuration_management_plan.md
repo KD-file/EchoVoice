@@ -27,7 +27,7 @@ Configuration items (CIs) are grouped into five categories: Source Code, Documen
 | Data Dictionary | Documentation | `Documentation/07_data_dictionary.md` | Jefferson Paglingayen | v1.0.0 | Done |
 | Configuration Management Plan | Documentation | `Documentation/08_configuration_management_plan.md` | Kurt Daryl Nievera | v1.0.0 | Done |
 | Frontend Application | Source Code | `Source_Code/index.html` | Maica Jenish Doctolero | v1.0.0 | Done |
-| ASR Backend (FastAPI service) | Source Code | `Source_Code/app.py` | Maica Jenish Doctolero | v1.0.0 | Done |
+| ASR Backend (FastAPI service) | Source Code | `Source_Code/backend/app.py` | Maica Jenish Doctolero | v1.0.0 | Done |
 | Model Fine-Tuning Notebook Script | Source Code | `Source_Code/hubert_percept_final (1).py` | Rolando Jr. Gonzales | v1.0.0 | Under changes/ongoing |
 | Python Dependencies | Dependencies/Environment | `Dependencies_Environment/requirements.txt` | Maica Jenish Doctolero | v1.0.0 | Done |
 | Logical Database Schema | Data/Schema | `Data_Schema/schema.sql` | Maica Jenish Doctolero | v1.0.0 | Done |
