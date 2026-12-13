@@ -7,7 +7,7 @@
 $ErrorActionPreference = "Stop"
 
 $Root = Split-Path -Parent $PSScriptRoot
-$SiteDir = Join-Path $Root "frontend"
+$SiteDir = Join-Path $Root "Source_Code\frontend"
 $Python = Join-Path $Root ".venv\Scripts\python.exe"
 if (-not (Test-Path $Python)) { $Python = "python" }
 

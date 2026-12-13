@@ -12,7 +12,7 @@
 $ErrorActionPreference = "Stop"
 
 $Root = Split-Path -Parent $PSScriptRoot
-$SiteDir = Join-Path $Root "frontend"
+$SiteDir = Join-Path $Root "Source_Code\frontend"
 $Python = Join-Path $Root ".venv\Scripts\python.exe"
 if (-not (Test-Path $Python)) { $Python = "python" }
 
@@ -38,7 +38,7 @@ if (-not $env:ECHOVOICE_CORS_ORIGINS) { $env:ECHOVOICE_CORS_ORIGINS = "*" }
 
 $BackendUrl = "http://127.0.0.1:$($env:PORT)"
 # Version the URL so a browser that cached the old page before the frontend
-# moved to frontend/ still fetches the new shell and modules instead of showing
+# moved into Source_Code/frontend/ still fetches the new shell and modules instead of showing
 # the stale app. The server also sends no-store, so this only matters once.
 $FrontendVersion = "20261211-1"
 $FrontendUrl = "http://$($env:FRONTEND_BIND):$($env:FRONTEND_PORT)/index.html?v=$FrontendVersion"

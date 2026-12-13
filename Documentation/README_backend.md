@@ -19,7 +19,7 @@ child-speech model instead of a generic browser ASR.
 `hubert_percept_final.py` trains with:
 
 ```python
-training_args = TrainingArguments(output_dir="./hubert-bcs", ...)
+training_args = TrainingArguments(output_dir="./asr-model", ...)
 trainer = Trainer(model=model, args=training_args, ...)
 trainer.train()
 ```
@@ -30,12 +30,17 @@ end of the notebook (before/after evaluation), to save a clean, loadable
 checkpoint:
 
 ```python
-trainer.save_model("./hubert-bcs")       # weights + config
-processor.save_pretrained("./hubert-bcs")  # tokenizer/feature extractor
+trainer.save_model("./asr-model")       # weights + config
+processor.save_pretrained("./asr-model")  # tokenizer/feature extractor
 ```
 
-Then download the whole `./hubert-bcs` folder from Colab (zip it, or copy it
-to Google Drive) onto the machine that will run this backend.
+Then download the whole `./asr-model` folder from Colab (zip it, or copy it
+to Google Drive) onto the machine that will run this backend, as
+`Source_Code/asr-model/`.
+
+> This folder is about 1.2 GB, over GitHub's 100 MB per-file limit, so it is
+> ignored by Git and is not included in the repository. After cloning, copy it
+> in manually or point `ECHOVOICE_MODEL_DIR` at wherever it already lives.
 
 ## 2. Install dependencies
 
@@ -58,7 +63,7 @@ brew install ffmpeg
 ## 3. Run the server
 
 ```bash
-export ECHOVOICE_MODEL_DIR=/absolute/path/to/hubert-bcs   # the folder from step 1
+export ECHOVOICE_MODEL_DIR=/absolute/path/to/asr-model   # the folder from step 1
 export ECHOVOICE_CORS_ORIGINS="*"   # or e.g. "https://your-frontend-domain.com"
 uvicorn app:app --host 0.0.0.0 --port 8000   # run from inside Source_Code/
 ```
@@ -73,7 +78,7 @@ Check it's up:
 
 ```bash
 curl http://localhost:8000/api/health
-# {"status":"ok","device":"cuda","model_source":"/abs/path/hubert-bcs","fine_tuned":true}
+# {"status":"ok","device":"cuda","model_source":"/abs/path/asr-model","fine_tuned":true}
 ```
 
 ## 4. Point the frontend at it
@@ -114,7 +119,7 @@ Response:
 ```json
 {
   "transcript": "kaet",
-  "model_source": "/abs/path/hubert-bcs",
+  "model_source": "/abs/path/asr-model",
   "fine_tuned": true
 }
 ```

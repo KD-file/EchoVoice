@@ -44,7 +44,7 @@ Covers the entities in `06_erd.md`, how they are stored (SQLite and localStorage
 | Field | Type | Description | Constraints |
 |---|---|---|---|
 | model_id | string | Unique identifier | PK |
-| model_source | string | Folder or hub ID the backend loaded, e.g. `./hubert-bcs` | Not null |
+| model_source | string | Folder or hub ID the backend loaded, e.g. `Source_Code/asr-model` | Not null |
 | fine_tuned | boolean | `true` for the child-speech checkpoint, `false` for the base fallback | Not null |
 | version_label | string | Optional label, e.g. checkpoint date | Optional |
 

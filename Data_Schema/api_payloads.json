@@ -8,7 +8,7 @@
     "response_200": {
       "status": "ok",
       "device": "cuda",
-      "model_source": "C:/path/to/hubert-bcs",
+      "model_source": "C:/path/to/asr-model",
       "fine_tuned": true
     },
     "response_200_fallback": {
@@ -25,7 +25,7 @@
     },
     "response_200": {
       "transcript": "kaet",
-      "model_source": "C:/path/to/hubert-bcs",
+      "model_source": "C:/path/to/asr-model",
       "fine_tuned": true
     },
     "response_400": {

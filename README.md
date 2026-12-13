@@ -11,9 +11,9 @@ phoneme-by-phoneme breakdown — then aggregates everything into a downloadable
 PDF report.
 
 - Frontend: single-page app (`index.html` + `script.js`) whose source lives in
-  `frontend/` — `core.js` plus one `*_page.js` file per screen (`home_page.js`,
-  `session_history_page.js`, `profile_page.js`, `summary_report_page.js`,
-  `settings_page.js`, and the auth/practice screens)
+  `Source_Code/frontend/` — `core.js` plus one `*_page.js` file per screen
+  (`home_page.js`, `session_history_page.js`, `profile_page.js`,
+  `summary_report_page.js`, `settings_page.js`, and the auth/practice screens)
 - Backend: FastAPI service (`Source_Code/app.py`) exposing an ASR API backed by
   a HuBERT model fine-tuned on pediatric speech (PERCEPT-GFTA corpus)
 - Training: `Source_Code/hubert_percept_final (1).py` (runs in Google Colab)
@@ -22,8 +22,9 @@ PDF report.
 
 | Folder | Contents |
 |---|---|
-| `frontend/` | Frontend shell (`index.html`, `script.js`, `core.js`) + one `*_page.js` file per screen |
-| `Source_Code/` | ASR backend (`app.py`, `hubert_numpy.py`), model checkpoint, model training script |
+| `Source_Code/` | ASR backend (`app.py`, `hubert_numpy.py`) and model training script |
+| `Source_Code/frontend/` | Frontend shell (`index.html`, `script.js`, `core.js`) + one `*_page.js` file per screen |
+| `Source_Code/asr-model/` | Fine-tuned HuBERT checkpoint — **not in Git** (≈1.2 GB), see below |
 | `Documentation/` | SAD docs (DFD, structured chart, HIPO, structured English, pseudocode, ERD, data dictionary) + config management plan |
 | `Data_Schema/` | `schema.sql`, `word_bank.json`, sample attempt + API payload examples |
 | `Dependencies_Environment/` | `requirements.txt` |
@@ -37,11 +38,16 @@ PDF report.
    .\Build_Config_Scripts\setup_env.ps1
    ```
 
-2. **Place the fine-tuned checkpoint** (exported via
-   `Build_Config_Scripts/export_checkpoint.py` from the Colab notebook) at the
-   root as `hubert-bcs\`. If present, the backend loads it; otherwise it falls
-   back to the base `facebook/hubert-large-ls960-ft` weights (worse accuracy —
-   not trained on children's speech).
+2. **Place the fine-tuned checkpoint** at `Source_Code/asr-model/` (export it
+   via `Build_Config_Scripts/export_checkpoint.py` from the Colab notebook).
+   If present, the backend loads it; otherwise it falls back to the base
+   `facebook/hubert-large-ls960-ft` weights (worse accuracy — not trained on
+   children's speech).
+
+   > The checkpoint is about 1.2 GB, which exceeds GitHub's 100 MB per-file
+   > limit, so `Source_Code/asr-model/` is listed in `.gitignore` and is not
+   > part of the repository. Copy the folder in (or set `ECHOVOICE_MODEL_DIR`
+   > to wherever it lives) after cloning.
 
 3. **Configure** (optional)
 
@@ -66,7 +72,7 @@ PDF report.
    > browser cache:
 
    ```powershell
-   python Build_Config_Scripts/serve_frontend.py 5500 --directory frontend
+   python Build_Config_Scripts/serve_frontend.py 5500 --directory Source_Code/frontend
    ```
 
    Then open `http://localhost:5500/index.html` in Chrome/Edge. The page
@@ -80,7 +86,7 @@ category/word selection, TTS ("listen" buttons), Random Word and Custom Word
 modes, plus History and PDF report generation from `localStorage`.
 
 ```powershell
-python Build_Config_Scripts/serve_frontend.py 5500 --directory frontend
+python Build_Config_Scripts/serve_frontend.py 5500 --directory Source_Code/frontend
 ```
 
 Open `http://localhost:5500/index.html`. The bundled server sends `no-store`
@@ -114,7 +120,7 @@ All settings are environment variables (see `Build_Config_Scripts/echovoice.env`
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `ECHOVOICE_MODEL_DIR` | `./hubert-bcs` | Fine-tuned checkpoint path |
+| `ECHOVOICE_MODEL_DIR` | `Source_Code/asr-model` | Fine-tuned checkpoint path (not in Git) |
 | `ECHOVOICE_CORS_ORIGINS` | `*` | Allowed frontend origins |
 | `ECHOVOICE_DB_PATH` | `./Source_Code/echovoice.db` | SQLite database for saved child profiles |
 | `PORT` | `8000` | Backend listen port |

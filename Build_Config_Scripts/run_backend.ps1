@@ -4,7 +4,7 @@
 #   ECHOVOICE_ENABLE_ASR    1 = load the HuBERT acoustic model, 0/unset = skip it
 #                           entirely and let the browser Web Speech API transcribe.
 #                           Set to 1 to switch back to the HuBERT pipeline.
-#   ECHOVOICE_MODEL_DIR     folder saved by trainer.save_model() ("hubert-bcs")
+#   ECHOVOICE_MODEL_DIR     folder saved by trainer.save_model() (Source_Code/asr-model)
 #   ECHOVOICE_CORS_ORIGINS  comma-separated allowed origins, default "*"
 #   PORT                    listen port, default 8000
 
@@ -13,7 +13,7 @@ $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
 $AppDir = Join-Path $Root "Source_Code"
 $Python = Join-Path $Root ".venv\Scripts\python.exe"
-$DefaultModel = Join-Path $Root "hubert-bcs"
+$DefaultModel = Join-Path $Root "Source_Code\asr-model"
 
 # Load the completed configuration (echovoice.env) if present. Values here
 # are applied only when the corresponding environment variable isn't already
