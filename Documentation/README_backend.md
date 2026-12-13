@@ -36,7 +36,12 @@ processor.save_pretrained("./asr-model")  # tokenizer/feature extractor
 
 Then download the whole `./asr-model` folder from Colab (zip it, or copy it
 to Google Drive) onto the machine that will run this backend, as
-`Source_Code/asr-model/`.
+`Source_Code/asr-model/`. The already-trained weights are also published as
+the `asr-model-v1` GitHub release, so on Windows you can fetch them with:
+
+```powershell
+.\Build_Config_Scripts\fetch_model.ps1
+```
 
 > This folder is about 1.2 GB, over GitHub's 100 MB per-file limit, so it is
 > ignored by Git and is not included in the repository. After cloning, copy it

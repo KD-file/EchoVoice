@@ -38,16 +38,22 @@ PDF report.
    .\Build_Config_Scripts\setup_env.ps1
    ```
 
-2. **Place the fine-tuned checkpoint** at `Source_Code/asr-model/` (export it
-   via `Build_Config_Scripts/export_checkpoint.py` from the Colab notebook).
+2. **Get the fine-tuned checkpoint** into `Source_Code/asr-model/` (export it
+   via `Build_Config_Scripts/export_checkpoint.py` from the Colab notebook, or
+   download the published weights):
+
+   ```powershell
+   .\Build_Config_Scripts\fetch_model.ps1
+   ```
+
    If present, the backend loads it; otherwise it falls back to the base
    `facebook/hubert-large-ls960-ft` weights (worse accuracy — not trained on
    children's speech).
 
    > The checkpoint is about 1.2 GB, which exceeds GitHub's 100 MB per-file
    > limit, so `Source_Code/asr-model/` is listed in `.gitignore` and is not
-   > part of the repository. Copy the folder in (or set `ECHOVOICE_MODEL_DIR`
-   > to wherever it lives) after cloning.
+   > part of the Git history. It is distributed as the `asr-model-v1` GitHub
+   > release instead; set `ECHOVOICE_MODEL_DIR` if you keep it elsewhere.
 
 3. **Configure** (optional)
 
