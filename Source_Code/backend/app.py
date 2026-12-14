@@ -175,15 +175,21 @@ ML_DEPS_OK = False
 librosa = np = sf = torch = AutoModelForCTC = AutoProcessor = None
 
 if ASR_ENABLED:
-    # numpy / soundfile / librosa are pure-enough Python + signed wheels, so
-    # they are always needed for audio decoding regardless of which engine runs.
+    # numpy + soundfile are required for audio decoding regardless of which
+    # engine runs. librosa is only a last-resort decoder and stays optional:
+    # it pulls in numba (~hundreds of MB) that the deployment image omits.
     try:
-        import librosa
         import numpy as np
         import soundfile as sf
+
         ML_DEPS_OK = True
     except Exception as exc:  # pragma: no cover - depends on environment
         logger.warning("Audio dependencies unavailable; ASR stays off: %s", exc)
+
+    try:
+        import librosa
+    except Exception:
+        librosa = None
 
     # torch/transformers are optional: on machines where Windows Smart App
     # Control blocks torch's unsigned DLLs (WinError 4551) we fall back to the
@@ -1250,6 +1256,11 @@ def _decode_audio(raw_bytes: bytes):
         # ffmpeg already resamples to TARGET_SAMPLE_RATE and downmixes.
         return _decode_with_ffmpeg(raw_bytes).astype(np.float32)
     except Exception:
+        if librosa is None:
+            raise RuntimeError(
+                "Could not decode audio (soundfile and ffmpeg failed; "
+                "librosa is not installed)"
+            )
         with tempfile.NamedTemporaryFile(suffix=".webm", delete=True) as tmp:
             tmp.write(raw_bytes)
             tmp.flush()

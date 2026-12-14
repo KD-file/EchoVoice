@@ -46,12 +46,14 @@ RUN mkdir -p "$NLTK_DATA/taggers" "$NLTK_DATA/corpora" \
        https://raw.githubusercontent.com/nltk/nltk_data/gh-pages/packages/corpora/cmudict.zip
 
 COPY Build_Config_Scripts/fetch_model.py /app/Build_Config_Scripts/fetch_model.py
-COPY Source_Code/backend /app/Source_Code/backend
 
-# Bake the checkpoint into the image. Rebuilds reuse the Docker layer cache, so
-# this download only runs when the model files or this layer change.
+# Bake the checkpoint into the image BEFORE copying the backend sources, so
+# ordinary code deploys reuse this cached layer instead of re-downloading
+# 1.2 GB on every push.
 RUN python /app/Build_Config_Scripts/fetch_model.py --dest /app/Source_Code/asr-model \
     && python -c "import os; p='/app/Source_Code/asr-model/model.safetensors'; s=os.path.getsize(p); assert s > 100*1024*1024, f'checkpoint too small: {s}'; print(f'checkpoint ok: {s/(1024*1024):.0f} MiB')"
+
+COPY Source_Code/backend /app/Source_Code/backend
 
 WORKDIR /app/Source_Code/backend
 EXPOSE 8000
