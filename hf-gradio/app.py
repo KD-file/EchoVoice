@@ -21,6 +21,19 @@ os.environ.setdefault("ECHOVOICE_ENABLE_ASR", "1")
 os.environ.setdefault("ECHOVOICE_ASR_ENGINE", "numpy")
 
 
+# ZeroGPU Spaces refuse to start without at least one @spaces.GPU function
+# ("No @spaces.GPU function detected during startup"). Inference here runs
+# on CPU via uvicorn, so this probe is never called - it only needs to exist.
+try:
+    import spaces as _spaces
+
+    @_spaces.GPU
+    def _gpu_probe():
+        return "ok"
+except Exception:
+    pass
+
+
 def _ensure_model() -> None:
     marker = os.path.join(MODEL_DIR, "model.safetensors")
     if os.path.isfile(marker) and os.path.getsize(marker) > 100 * 1024 * 1024:
