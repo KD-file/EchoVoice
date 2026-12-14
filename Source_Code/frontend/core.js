@@ -386,7 +386,11 @@
         applyAccount(data, saved.token);
         return true;
       } catch (e) {
-        clearAccount();
+        // Only a rejected token means the session is really gone. If the
+        // backend is simply unreachable, keep the token so the next reload
+        // (or the next successful request) resumes the session instead of
+        // silently logging the child out.
+        if (e.status === 401) clearAccount();
         return false;
       }
     }
