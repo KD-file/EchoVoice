@@ -2,7 +2,7 @@
 title: EchoVoice Backend
 emoji: 🎤
 colorFrom: indigo
-colorTo: sky
+colorTo: blue
 sdk: gradio
 app_port: 7860
 pinned: false
