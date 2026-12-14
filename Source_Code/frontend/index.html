@@ -68,13 +68,28 @@
       </div>
     </div>
 
+    <div id="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-message" class="hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+      <div class="w-full max-w-md bg-white rounded-[2rem] p-6 sm:p-8 shadow-float border-2 border-slate-200 screen-enter text-center">
+        <div id="confirm-icon" class="w-16 h-16 mx-auto mb-4 rounded-3xl bg-indigo-100 text-indigo-700 flex items-center justify-center text-3xl" aria-hidden="true">❓</div>
+        <h2 id="confirm-title" class="font-display text-2xl sm:text-3xl font-bold text-slate-900 mb-2">Are you sure?</h2>
+        <p id="confirm-message" class="text-base sm:text-lg text-slate-700 font-medium mb-7"></p>
+        <div class="grid grid-cols-2 gap-3.5">
+          <button type="button" id="confirm-cancel" class="btn-tactile py-3.5 px-5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-base border border-slate-300">Cancel</button>
+          <button type="button" id="confirm-ok" class="btn-tactile py-3.5 px-5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-base shadow-tactile">Continue</button>
+        </div>
+      </div>
     </div>
+
+    </div>
+  <!-- Deployment hook: set window.ECHOVOICE_BACKEND_URL in config.js when the
+       static site and the API live on different hosts (Vercel + Render). -->
+  <script src="config.js"></script>
   <!-- Versioned entry + import map: guarantees browsers fetch fresh modules
        even if an older copy of script.js/core.js is still in the HTTP cache. -->
   <script type="importmap">
-    { "imports": { "./core.js": "./core.js?v=20261214-3" } }
+    { "imports": { "./core.js": "./core.js?v=20261214-4" } }
   </script>
-  <script type="module" src="script.js?v=20261214-3"></script>
+  <script type="module" src="script.js?v=20261214-4"></script>
   <audio id="bg-music" src="bg-music.mp3" loop preload="auto"></audio>
 </body>
 </html>

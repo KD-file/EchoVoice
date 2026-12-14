@@ -1,5 +1,5 @@
 /* EchoVoice — Session History page. */
-import { binders, clearAttemptsOnServer, escapeHtml, pages, render, renderInterfaceWithExternalGuide, renderTopNav, saveStore, shell, showToast, state, wordName } from './core.js';
+import { binders, clearAttemptsOnServer, confirmAction, escapeHtml, pages, render, renderInterfaceWithExternalGuide, renderTopNav, saveStore, shell, showToast, state, wordName } from './core.js';
 
 function renderHistoryScreen() {
   const rows = [...state.attempts].reverse().map((a) => {
@@ -46,9 +46,18 @@ pages['history'] = renderHistoryScreen;
 export function bindHistoryScreen() {
   const ch = document.getElementById('btn-clear-history');
   if (ch) ch.addEventListener('click', async () => {
-    const ok = await clearAttemptsOnServer();
+    if (!state.attempts.length) { showToast('There is no history to clear yet.'); return; }
+    const ok = await confirmAction({
+      title: 'Clear all history?',
+      message: `This deletes all ${state.attempts.length} practice attempt${state.attempts.length === 1 ? '' : 's'} from your account. This cannot be undone.`,
+      confirmLabel: 'Clear history',
+      tone: 'danger',
+      icon: '🗑️',
+    });
+    if (!ok) return;
+    const cleared = await clearAttemptsOnServer();
     state.attempts = []; state.lastAttempt = null; saveStore(); render();
-    showToast(ok ? 'Session history cleared.' : 'Cleared here, but the server could not be reached.');
+    showToast(cleared ? 'Session history cleared.' : 'Cleared here, but the server could not be reached.');
   });
 }
 binders['history'] = bindHistoryScreen;

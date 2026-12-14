@@ -158,6 +158,12 @@
     const toastBanner = document.getElementById('toast-banner');
     const toastText = document.getElementById('toast-text');
     const exitModal = document.getElementById('exit-modal');
+    const confirmModal = document.getElementById('confirm-modal');
+    const confirmTitle = document.getElementById('confirm-title');
+    const confirmMessage = document.getElementById('confirm-message');
+    const confirmIcon = document.getElementById('confirm-icon');
+    const confirmOk = document.getElementById('confirm-ok');
+    const confirmCancel = document.getElementById('confirm-cancel');
     let toastTimer = null, listenTimer = null;
     document.getElementById('toast-close').addEventListener('click', () => toastBanner.classList.add('hidden'));
 
@@ -166,6 +172,43 @@
       toastBanner.classList.remove('hidden');
       clearTimeout(toastTimer);
       toastTimer = setTimeout(() => toastBanner.classList.add('hidden'), 3200);
+    }
+
+    /* ---------- Confirmation dialog ---------- */
+    // Clearing saved work and downloading files both change state the child
+    // cannot easily undo, so they go through one shared dialog that resolves
+    // true/false. Pages call `await confirmAction({...})` before acting.
+    let confirmResolve = null, confirmTrigger = null;
+    function confirmAction({ title = 'Are you sure?', message = '', confirmLabel = 'Continue', cancelLabel = 'Cancel', tone = 'primary', icon = '❓' } = {}) {
+      if (!confirmModal) return Promise.resolve(window.confirm(message || title));
+      // A second request while one is open cancels the first so no click can
+      // confirm the wrong action.
+      if (confirmResolve) { const pending = confirmResolve; confirmResolve = null; pending(false); }
+      const danger = tone === 'danger';
+      confirmTrigger = document.activeElement;
+      confirmTitle.textContent = title;
+      confirmMessage.textContent = message;
+      confirmIcon.textContent = icon;
+      confirmIcon.className = `w-16 h-16 mx-auto mb-4 rounded-3xl flex items-center justify-center text-3xl ${danger ? 'bg-rose-100 text-rose-700' : 'bg-indigo-100 text-indigo-700'}`;
+      confirmOk.textContent = confirmLabel;
+      confirmCancel.textContent = cancelLabel;
+      confirmOk.className = `btn-tactile py-3.5 px-5 rounded-2xl text-white font-bold text-base shadow-tactile ${danger ? 'bg-rose-600 hover:bg-rose-700' : 'bg-indigo-600 hover:bg-indigo-700'}`;
+      confirmModal.classList.remove('hidden');
+      confirmOk.focus();
+      return new Promise((resolve) => { confirmResolve = resolve; });
+    }
+    function closeConfirm(result) {
+      if (!confirmModal || confirmModal.classList.contains('hidden')) return;
+      confirmModal.classList.add('hidden');
+      const trigger = confirmTrigger;
+      confirmTrigger = null;
+      if (confirmResolve) { const resolve = confirmResolve; confirmResolve = null; resolve(result); }
+      if (trigger && typeof trigger.focus === 'function') { try { trigger.focus(); } catch (e) {} }
+    }
+    if (confirmModal) {
+      confirmOk.addEventListener('click', () => closeConfirm(true));
+      confirmCancel.addEventListener('click', () => closeConfirm(false));
+      confirmModal.addEventListener('click', (e) => { if (e.target === confirmModal) closeConfirm(false); });
     }
     function escapeHtml(str) {
       return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -832,8 +875,11 @@ const binders = {};
     }
     // Keep the API on the same host the page was opened from. Using a hard-coded
     // "localhost" mixed 127.0.0.1 and ::1 resolution and could fail on machines
-    // where the IPv6 loopback is tried first.
-    const ECHOVOICE_BACKEND_URL = `${location.protocol}//${location.hostname || '127.0.0.1'}:8000`;
+    // where the IPv6 loopback is tried first. When the static site is hosted
+    // separately (Vercel) from the API (Render), config.js sets an absolute URL.
+    const ECHOVOICE_BACKEND_URL = String(
+      window.ECHOVOICE_BACKEND_URL || `${location.protocol}//${location.hostname || '127.0.0.1'}:8000`
+    ).replace(/\/+$/, '');
     let backendAsrAvailable = false;
     let mediaRecorder = null, recordedChunks = [];
     let isRecording = false, isProcessing = false, isStartingRecording = false;
@@ -1237,7 +1283,7 @@ const binders = {};
     document.getElementById('modal-confirm-logout').addEventListener('click', () => performLogout());
     function closeQuickMenu() { const m = document.getElementById('quick-menu'), b = document.getElementById('btn-menu'); if (m && !m.classList.contains('hidden')) { m.classList.add('hidden'); if (b) { b.setAttribute('aria-expanded', 'false'); b.focus(); } } }
     document.addEventListener('click', (e) => { const m = document.getElementById('quick-menu'); if (m && !m.classList.contains('hidden') && !e.target.closest('#quick-menu')) { m.classList.add('hidden'); document.getElementById('btn-menu').setAttribute('aria-expanded', 'false'); } });
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeQuickMenu(); if (!exitModal.classList.contains('hidden')) exitModal.classList.add('hidden'); } });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeQuickMenu(); closeConfirm(false); if (!exitModal.classList.contains('hidden')) exitModal.classList.add('hidden'); } });
 
     /* ---------- Boot ---------- */
     const guideWidget = document.getElementById('guideWidget');
@@ -1284,7 +1330,7 @@ export async function boot() {
 export {
   STORE_KEY, AUTH_KEY, LAST_USER_KEY, state, MOODS, CATEGORIES,
   WORDS, saveStore, loadStore, showToast, lastUsername,
-  escapeHtml, startMusic, stopMusic, chime,
+  confirmAction, escapeHtml, startMusic, stopMusic, chime,
   duckMusic, speakWord, getFemaleVoice, dayKey,
   keyOffset, attemptsOn, starsFor, wordName,
   getSelectedWord, avg, totalStars, recordAttempt,

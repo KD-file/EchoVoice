@@ -1,5 +1,5 @@
 /* EchoVoice — Summary Report page. */
-import { WORDS, attemptsOn, avg, binders, clearAttemptsOnServer, computeStreak, dayKey, escapeHtml, exportCsv, generateChildReportPDF, generateClinicianReportPDF, keyOffset, pages, render, renderInterfaceWithExternalGuide, renderTopNav, saveStore, shell, showToast, state, wordName } from './core.js';
+import { WORDS, attemptsOn, avg, binders, clearAttemptsOnServer, computeStreak, confirmAction, dayKey, escapeHtml, exportCsv, generateChildReportPDF, generateClinicianReportPDF, keyOffset, pages, render, renderInterfaceWithExternalGuide, renderTopNav, saveStore, shell, showToast, state, wordName } from './core.js';
 
 /* REPORT — the game's summary (attempts, unique words, accuracy, WER, PER, best word) + daily + weekly */
 function dayCard(label, off, tone) {
@@ -77,14 +77,53 @@ function renderReportScreen() {
 pages['report'] = renderReportScreen;
 
 export function bindReportScreen() {
-  const csv = document.getElementById('btn-export-csv'); if (csv) csv.addEventListener('click', exportCsv);
-  const cp = document.getElementById('btn-child-pdf'); if (cp) cp.addEventListener('click', generateChildReportPDF);
-  const clp = document.getElementById('btn-clinician-pdf'); if (clp) clp.addEventListener('click', generateClinicianReportPDF);
+  // Downloads write a file to the device and clearing deletes saved work, so
+  // each action asks first. With no attempts the generators already explain
+  // why there is nothing to export, so that path skips the dialog.
+  const csv = document.getElementById('btn-export-csv');
+  if (csv) csv.addEventListener('click', async () => {
+    if (!state.attempts.length) { exportCsv(); return; }
+    if (await confirmAction({
+      title: 'Download session data?',
+      message: 'A CSV file with every practice attempt will be saved to this device.',
+      confirmLabel: 'Download CSV',
+      icon: '📥',
+    })) exportCsv();
+  });
+  const cp = document.getElementById('btn-child-pdf');
+  if (cp) cp.addEventListener('click', async () => {
+    if (!state.attempts.length) { generateChildReportPDF(); return; }
+    if (await confirmAction({
+      title: 'Download child report?',
+      message: 'A child-friendly PDF summary will be saved to this device.',
+      confirmLabel: 'Download PDF',
+      icon: '🧒',
+    })) generateChildReportPDF();
+  });
+  const clp = document.getElementById('btn-clinician-pdf');
+  if (clp) clp.addEventListener('click', async () => {
+    if (!state.attempts.length) { generateClinicianReportPDF(); return; }
+    if (await confirmAction({
+      title: 'Download clinician report?',
+      message: 'A detailed PDF report for a clinician will be saved to this device.',
+      confirmLabel: 'Download PDF',
+      icon: '🩺',
+    })) generateClinicianReportPDF();
+  });
   const clr = document.getElementById('btn-clear-data');
   if (clr) clr.addEventListener('click', async () => {
-    const ok = await clearAttemptsOnServer();
+    if (!state.attempts.length) { showToast('There is no practice data to clear yet.'); return; }
+    const ok = await confirmAction({
+      title: 'Clear practice data?',
+      message: `This deletes all ${state.attempts.length} saved attempt${state.attempts.length === 1 ? '' : 's'} and empties your reports. This cannot be undone.`,
+      confirmLabel: 'Clear data',
+      tone: 'danger',
+      icon: '🗑️',
+    });
+    if (!ok) return;
+    const cleared = await clearAttemptsOnServer();
     state.attempts = []; state.lastAttempt = null; saveStore(); render();
-    showToast(ok ? 'Practice data cleared.' : 'Cleared here, but the server could not be reached.');
+    showToast(cleared ? 'Practice data cleared.' : 'Cleared here, but the server could not be reached.');
   });
 }
 binders['report'] = bindReportScreen;
