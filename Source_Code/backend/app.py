@@ -1017,7 +1017,11 @@ async def transcribe(audio: UploadFile = File(...)):
     waveform = waveform.astype(np.float32)
     waveform = waveform - float(np.mean(waveform))
     trimmed = _trim_silence(waveform)
-    if trimmed.size >= TARGET_SAMPLE_RATE // 2:
+    # The trimmer always leaves at least ~0.35 s, so anything shorter than
+    # 0.2 s means it found no usable speech and the original is kept. Using the
+    # trimmed clip even for one-syllable words ("cat" is ~0.4 s) is what makes
+    # inference fast: the encoder no longer runs over seconds of silence.
+    if trimmed.size >= int(0.2 * TARGET_SAMPLE_RATE):
         waveform = trimmed
 
     # A microphone left open in a quiet room uploads near-zero samples. Return

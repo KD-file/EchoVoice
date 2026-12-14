@@ -963,19 +963,22 @@ const binders = {};
       const heard = stripFillers(normalizeSpeech(spokenText));
       if (!heard) return false;
 
-      // A recognizer working on a noisy child recording is allowed to miss a
-      // doubled letter ("balon" for "balloon") or a single letter in a longer
-      // word. Accept that as a clear success instead of failing an honest
-      // attempt; short words still have to be right.
-      const tolerance = Math.floor(targetText.replace(/\s+/g, '').length / 6);
+      // The recognizer works phonetically, so it often glues a phrase into one
+      // token ("godmorning", "thankyou"). Compare without spaces as well as
+      // with them, but only accept a fuzzy letter difference on longer words so
+      // "no" cannot match "not" or "bat" pass for "cat".
+      const targetKey = targetText.replace(/\s+/g, '');
+      const heardKey = heard.replace(/\s+/g, '');
+      const tolerance = targetKey.length >= 6 ? 1 : 0;
       const containsTarget = heard === targetText || (` ${heard} `).includes(` ${targetText} `);
-      const collapsedMatch = !containsTarget &&
-        collapseDoubles(heard) === collapseDoubles(targetText) && heard !== targetText;
-      const fuzzyMatch = !containsTarget && !collapsedMatch &&
-        charDistance(heard, targetText) <= tolerance;
+      const equalMatch = !containsTarget && heardKey === targetKey;
+      const collapsedMatch = !containsTarget && !equalMatch &&
+        collapseDoubles(heardKey) === collapseDoubles(targetKey) && heardKey !== targetKey;
+      const fuzzyMatch = !containsTarget && !equalMatch && !collapsedMatch &&
+        charDistance(heardKey, targetKey) <= tolerance;
 
       let per = 100, accuracy = 0;
-      if (containsTarget) {
+      if (containsTarget || equalMatch) {
         accuracy = 100; per = 0;
       } else if (collapsedMatch || fuzzyMatch) {
         accuracy = 90; per = 10;
