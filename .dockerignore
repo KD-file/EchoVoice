@@ -1,0 +1,23 @@
+# Keep the image small. The model is downloaded inside the build instead of
+# being sent as build context, and secrets/local state never leave this machine.
+.git
+.github
+.gitignore
+.venv
+__pycache__
+**/__pycache__
+*.py[cod]
+*.log
+
+# Local-only and large files
+Source_Code/asr-model
+Source_Code/backend/echovoice.db
+Build_Config_Scripts/echovoice.env
+bg-music.mp3
+
+# Documentation/spec files are not needed to run the service
+Documentation
+Data_Schema
+README.md
+Build_Config_Scripts/fetch_model.ps1
+Build_Config_Scripts/*.ps1

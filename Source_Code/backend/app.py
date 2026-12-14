@@ -30,18 +30,32 @@ import logging
 import os
 import re
 import secrets
-import sqlite3
+import smtplib
+import ssl
 import tempfile
 import threading
 import time as _time
+import urllib.error
+import urllib.request
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import List, Optional
+from email.message import EmailMessage
+from html import escape as _html_escape
+from typing import Any, List, Optional
 
 from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
+
+from db import (
+    IS_POSTGRES,
+    SQL_DATE,
+    SQL_NOW,
+    connect as _connect_db,
+    ensure_column,
+    is_unique_violation,
+)
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("echovoice-backend")
@@ -212,48 +226,64 @@ BASE_MODEL_ID = "facebook/hubert-large-ls960-ft"
 
 TARGET_SAMPLE_RATE = 16000
 
-# Comma-separated list of allowed origins, e.g. "https://myapp.com,http://localhost:5500"
-ALLOWED_ORIGINS = [o.strip() for o in os.environ.get("ECHOVOICE_CORS_ORIGINS", "*").split(",")]
+# Comma-separated list of allowed origins. An entry may contain "*"
+# (e.g. https://*.vercel.app) to allow preview deployments; those entries become
+# a regex, while exact origins stay exact. Default "*" is for local development.
+def _parse_origins(raw: str):
+    exact, patterns = [], []
+    for entry in (raw or "").split(","):
+        entry = entry.strip()
+        if not entry:
+            continue
+        if entry == "*":
+            exact.append("*")
+        elif "*" in entry:
+            patterns.append("^" + re.escape(entry).replace(r"\*", ".*") + "$")
+        else:
+            exact.append(entry)
+    return exact, ("|".join(patterns) if patterns else None)
+
+
+ALLOWED_ORIGINS, ALLOWED_ORIGIN_REGEX = _parse_origins(
+    os.environ.get("ECHOVOICE_CORS_ORIGINS", "*")
+)
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu") if torch is not None else None
 
-# SQLite database that stores child profiles (and, going forward, sessions and
-# attempts per Data_Schema/schema.sql). Override with the ECHOVOICE_DB_PATH
-# env var to keep the file elsewhere.
-DB_PATH = os.environ.get(
-    "ECHOVOICE_DB_PATH",
-    os.path.join(os.path.dirname(os.path.abspath(__file__)), "echovoice.db"),
-)
+# Local development uses SQLite. A deployed instance should set
+# ECHOVOICE_DATABASE_URL (or DATABASE_URL) to PostgreSQL, because the host's
+# local disk is ephemeral. db.py hides the driver differences.
+DB_BACKEND = "postgresql" if IS_POSTGRES else "sqlite"
 
 
 def _get_db_conn():
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    # Per-connection setting: the child/session tables use foreign keys and the
-    # account tables cascade deletes, so this has to be on for every connection.
-    conn.execute("PRAGMA foreign_keys = ON")
-    return conn
+    return _connect_db()
 
 
 def _init_db():
     """Create the tables the app needs (profile/session + accounts/attempts)."""
+    # SQLite uses COLLATE NOCASE for case-insensitive usernames/emails;
+    # PostgreSQL has no such collation, so it gets unique lower(...) indexes
+    # below and the auth queries compare with lower().
+    nocase = "" if IS_POSTGRES else " COLLATE NOCASE"
     with _get_db_conn() as conn:
         conn.execute(
-            """
+            f"""
             CREATE TABLE IF NOT EXISTS child (
                 child_id  TEXT PRIMARY KEY,
                 name      TEXT DEFAULT 'Unknown',
-                age_years INTEGER
+                age_years INTEGER,
+                created_at TEXT NOT NULL DEFAULT ({SQL_NOW})
             )
             """
         )
         conn.execute(
-            """
+            f"""
             CREATE TABLE IF NOT EXISTS session (
                 session_id   TEXT PRIMARY KEY,
                 child_id     TEXT NOT NULL REFERENCES child(child_id),
-                session_date TEXT DEFAULT (date('now')),
-                created_at   TEXT NOT NULL DEFAULT (datetime('now'))
+                session_date TEXT DEFAULT ({SQL_DATE}),
+                created_at   TEXT NOT NULL DEFAULT ({SQL_NOW})
             )
             """
         )
@@ -261,27 +291,29 @@ def _init_db():
             "CREATE INDEX IF NOT EXISTS idx_session_child ON session(child_id)"
         )
         # --- Accounts -------------------------------------------------------
-        # Usernames/emails compare case-insensitively (COLLATE NOCASE), so
-        # "Leo" and "leo" cannot both register.
+        # Usernames/emails compare case-insensitively, so "Leo" and "leo"
+        # cannot both register. email_verified starts at 1 so accounts created
+        # before verification existed keep working; new signups insert 0.
         conn.execute(
-            """
+            f"""
             CREATE TABLE IF NOT EXISTS app_user (
-                user_id       TEXT PRIMARY KEY,
-                username      TEXT NOT NULL COLLATE NOCASE UNIQUE,
-                email         TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                user_id        TEXT PRIMARY KEY,
+                username      TEXT NOT NULL{nocase} UNIQUE,
+                email         TEXT NOT NULL{nocase} UNIQUE,
                 password_hash TEXT NOT NULL,
-                created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+                email_verified INTEGER NOT NULL DEFAULT 1,
+                created_at    TEXT NOT NULL DEFAULT ({SQL_NOW})
             )
             """
         )
         # Only a SHA-256 of the bearer token is stored, so a copy of the
         # database cannot be replayed as a login.
         conn.execute(
-            """
+            f"""
             CREATE TABLE IF NOT EXISTS auth_session (
                 token_hash TEXT PRIMARY KEY,
                 user_id    TEXT NOT NULL REFERENCES app_user(user_id) ON DELETE CASCADE,
-                created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                created_at TEXT NOT NULL DEFAULT ({SQL_NOW}),
                 expires_at TEXT NOT NULL
             )
             """
@@ -290,14 +322,14 @@ def _init_db():
             "CREATE INDEX IF NOT EXISTS idx_auth_session_user ON auth_session(user_id)"
         )
         conn.execute(
-            """
+            f"""
             CREATE TABLE IF NOT EXISTS user_profile (
                 user_id    TEXT PRIMARY KEY REFERENCES app_user(user_id) ON DELETE CASCADE,
                 name       TEXT DEFAULT '',
                 age_years  INTEGER,
                 gender     TEXT DEFAULT '',
                 birthdate  TEXT DEFAULT '',
-                updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+                updated_at TEXT NOT NULL DEFAULT ({SQL_NOW})
             )
             """
         )
@@ -307,21 +339,68 @@ def _init_db():
                 attempt_id TEXT PRIMARY KEY,
                 user_id    TEXT NOT NULL REFERENCES app_user(user_id) ON DELETE CASCADE,
                 word_id    TEXT NOT NULL,
-                accuracy   REAL NOT NULL CHECK (accuracy BETWEEN 0 AND 100),
+                accuracy   DOUBLE PRECISION NOT NULL CHECK (accuracy BETWEEN 0 AND 100),
                 stars      INTEGER NOT NULL CHECK (stars BETWEEN 0 AND 3),
                 heard      TEXT NOT NULL DEFAULT '',
-                per        REAL NOT NULL DEFAULT 0,
-                wer        REAL NOT NULL DEFAULT 0,
-                ts_ms      INTEGER NOT NULL
+                per        DOUBLE PRECISION NOT NULL DEFAULT 0,
+                wer        DOUBLE PRECISION NOT NULL DEFAULT 0,
+                ts_ms      BIGINT NOT NULL
             )
             """
         )
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_user_attempt_user ON user_attempt(user_id, ts_ms)"
         )
+        # One-time codes for email verification and password reset. The code
+        # itself is never stored: only a salted PBKDF2 hash is, and each row can
+        # be tried a handful of times before it is burned.
+        conn.execute(
+            f"""
+            CREATE TABLE IF NOT EXISTS auth_code (
+                code_id    TEXT PRIMARY KEY,
+                user_id    TEXT NOT NULL REFERENCES app_user(user_id) ON DELETE CASCADE,
+                purpose    TEXT NOT NULL CHECK (purpose IN ('verify', 'reset')),
+                code_hash  TEXT NOT NULL,
+                code_salt  TEXT NOT NULL,
+                attempts   INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL DEFAULT ({SQL_NOW}),
+                expires_at TEXT NOT NULL,
+                used_at    TEXT
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_auth_code_user "
+            "ON auth_code(user_id, purpose, created_at)"
+        )
+
+        # Case-insensitive uniqueness on PostgreSQL (SQLite's UNIQUE already
+        # uses COLLATE NOCASE above).
+        if IS_POSTGRES:
+            conn.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_app_user_username_lower "
+                "ON app_user (lower(username))"
+            )
+            conn.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_app_user_email_lower "
+                "ON app_user (lower(email))"
+            )
+
+        # Upgrade databases created before email verification and the child
+        # timestamp existed.
+        if ensure_column(
+            conn,
+            "app_user",
+            "email_verified",
+            "email_verified INTEGER NOT NULL DEFAULT 1",
+        ):
+            conn.execute("UPDATE app_user SET email_verified = 1 WHERE email_verified IS NULL")
+        if ensure_column(conn, "child", "created_at", "created_at TEXT"):
+            conn.execute(f"UPDATE child SET created_at = {SQL_NOW} WHERE created_at IS NULL")
 
 
 _init_db()
+
 
 
 class _TorchEngine:
@@ -509,7 +588,8 @@ app = FastAPI(title="EchoVoice ASR Backend", version="1.0.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
-    allow_credentials=True,
+    allow_origin_regex=ALLOWED_ORIGIN_REGEX,
+    allow_credentials="*" not in ALLOWED_ORIGINS,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -533,6 +613,8 @@ class HealthResponse(BaseModel):
     g2p_available: bool
     bundled_words: int
     phonemizer_inventory: str
+    database: str = "sqlite"
+    email_transport: str = "disabled"
 
 
 class PhonemizeRequest(BaseModel):
@@ -573,6 +655,41 @@ class SignupRequest(BaseModel):
     email: str
     username: str
     password: str
+
+
+class SignupResponse(BaseModel):
+    status: str = "verification_sent"
+    username: str
+    email: str
+    email_sent: bool
+    expires_in: int
+    resend_after: int
+
+
+class VerifyEmailRequest(BaseModel):
+    email: str
+    code: str = Field(min_length=6, max_length=6)
+
+
+class ResendVerificationRequest(BaseModel):
+    email: str
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: str
+
+
+class ResetPasswordRequest(BaseModel):
+    email: str
+    code: str = Field(min_length=6, max_length=6)
+    new_password: str
+    confirm_password: str
+
+
+class MessageResponse(BaseModel):
+    status: str
+    message: str
+    resend_after: Optional[int] = None
 
 
 class LoginRequest(BaseModel):
@@ -633,6 +750,309 @@ AUTH_TOKEN_TTL = timedelta(days=30)
 _USERNAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._-]{2,31}$")
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
+# Email verification / password reset codes are short-lived, rate-limited and
+# stored as salted hashes. The six digits are low entropy by design (easy to
+# retype), so the online attempt limit and expiry are what make them safe.
+CODE_TTL = timedelta(minutes=10)
+CODE_TTL_SECONDS = int(CODE_TTL.total_seconds())
+CODE_RESEND_SECONDS = max(
+    1, min(3600, int(os.environ.get("ECHOVOICE_CODE_RESEND_SECONDS", "60") or "60"))
+)
+CODE_MAX_ATTEMPTS = 5
+CODE_PBKDF2_ITERATIONS = 120_000
+GENERIC_RESET_MESSAGE = "If an account exists for that email, a reset code has been sent."
+GENERIC_VERIFY_MESSAGE = "If an account is waiting for verification, a new code has been sent."
+
+# --- Email delivery -------------------------------------------------------
+# Prefer an HTTP API in production: Render blocks some outbound SMTP ports and
+# HTTP providers (Resend, Brevo, SendGrid, ...) are far more reliable. Resend is
+# implemented directly; an SMTP fallback and a local outbox are available.
+RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "").strip()
+EMAIL_FROM = os.environ.get(
+    "ECHOVOICE_EMAIL_FROM", "EchoVoice <onboarding@resend.dev>"
+).strip()
+EMAIL_REPLY_TO = os.environ.get("ECHOVOICE_EMAIL_REPLY_TO", "").strip()
+EMAIL_OUTBOX = os.environ.get("ECHOVOICE_EMAIL_OUTBOX", "").strip()
+SMTP_HOST = os.environ.get("ECHOVOICE_SMTP_HOST", "").strip()
+SMTP_PORT = int(os.environ.get("ECHOVOICE_SMTP_PORT", "587") or "587")
+SMTP_USER = os.environ.get("ECHOVOICE_SMTP_USER", "").strip()
+SMTP_PASSWORD = "".join(os.environ.get("ECHOVOICE_SMTP_PASSWORD", "").split())
+SMTP_FROM = (
+    os.environ.get("ECHOVOICE_SMTP_FROM", "").strip()
+    or (f"EchoVoice <{SMTP_USER}>" if SMTP_USER else EMAIL_FROM)
+)
+SMTP_STARTTLS = os.environ.get("ECHOVOICE_SMTP_STARTTLS", "1").strip().lower() not in (
+    "0",
+    "false",
+    "no",
+    "off",
+)
+
+
+def _email_transport() -> str:
+    if RESEND_API_KEY:
+        return "resend"
+    # All three parts are required; a half-filled SMTP block (host set but no
+    # credentials yet) must not masquerade as a working transport.
+    if SMTP_HOST and SMTP_USER and SMTP_PASSWORD:
+        return "smtp"
+    if EMAIL_OUTBOX:
+        return "outbox"
+    return "disabled"
+
+
+EMAIL_TRANSPORT = _email_transport()
+
+
+def _send_email(to_email: str, subject: str, text_body: str, html_body: str) -> bool:
+    """Deliver one message, returning True when the provider accepted it."""
+    if EMAIL_TRANSPORT == "resend":
+        payload: dict = {
+            "from": EMAIL_FROM,
+            "to": [to_email],
+            "subject": subject,
+            "text": text_body,
+            "html": html_body,
+        }
+        if EMAIL_REPLY_TO:
+            payload["reply_to"] = EMAIL_REPLY_TO
+        request = urllib.request.Request(
+            "https://api.resend.com/emails",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Authorization": f"Bearer {RESEND_API_KEY}",
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                "User-Agent": "EchoVoice/1.0",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=15) as response:
+                return 200 <= getattr(response, "status", 0) < 300
+        except urllib.error.HTTPError as exc:
+            try:
+                detail = exc.read().decode("utf-8", "replace")[:500]
+            except Exception:
+                detail = ""
+            logger.error("Resend rejected the email (%s): %s", exc.code, detail)
+        except Exception:
+            logger.exception("Could not send email through Resend")
+        return False
+
+    if EMAIL_TRANSPORT == "smtp":
+        message = EmailMessage()
+        message["From"] = SMTP_FROM
+        message["To"] = to_email
+        message["Subject"] = subject
+        if EMAIL_REPLY_TO:
+            message["Reply-To"] = EMAIL_REPLY_TO
+        message.set_content(text_body)
+        message.add_alternative(html_body, subtype="html")
+        try:
+            with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=20) as smtp:
+                smtp.ehlo()
+                if SMTP_STARTTLS:
+                    smtp.starttls(context=ssl.create_default_context())
+                    smtp.ehlo()
+                if SMTP_USER:
+                    smtp.login(SMTP_USER, SMTP_PASSWORD)
+                smtp.send_message(message)
+            return True
+        except Exception:
+            logger.exception("Could not send email through SMTP")
+        return False
+
+    if EMAIL_TRANSPORT == "outbox":
+        # Local development and tests: write the message (including the code)
+        # to a folder instead of sending it. Never enable this in production.
+        try:
+            os.makedirs(EMAIL_OUTBOX, exist_ok=True)
+            name = f"{int(_time.time() * 1000)}-{secrets.token_hex(4)}.json"
+            with open(os.path.join(EMAIL_OUTBOX, name), "w", encoding="utf-8") as fh:
+                json.dump(
+                    {
+                        "to": to_email,
+                        "subject": subject,
+                        "text": text_body,
+                        "html": html_body,
+                    },
+                    fh,
+                    indent=2,
+                )
+            logger.info("Email written to outbox: %s", name)
+            return True
+        except Exception:
+            logger.exception("Could not write the email outbox")
+        return False
+
+    return False
+
+
+def _verification_email(username: str, code: str):
+    safe_name = _html_escape(username)
+    subject = "Your EchoVoice verification code"
+    text = (
+        f"Hi {username},\n\n"
+        f"Your EchoVoice verification code is: {code}\n\n"
+        f"It expires in {CODE_TTL_SECONDS // 60} minutes. Enter it on the sign-up "
+        "screen to finish creating your account.\n\n"
+        "If you did not sign up for EchoVoice, you can ignore this email."
+    )
+    html = f"""\
+<div style="font-family:Arial,Helvetica,sans-serif;color:#1e293b;line-height:1.6">
+  <h2 style="color:#4338ca;margin:0 0 12px">EchoVoice</h2>
+  <p>Hi {safe_name},</p>
+  <p>Your verification code is:</p>
+  <p style="font-size:30px;font-weight:bold;letter-spacing:6px;color:#4338ca;
+            background:#eef2ff;padding:14px 20px;border-radius:14px;display:inline-block">{code}</p>
+  <p>It expires in {CODE_TTL_SECONDS // 60} minutes. Enter it on the sign-up screen to finish
+     creating your account.</p>
+  <p style="color:#64748b;font-size:13px">If you did not sign up for EchoVoice, you can ignore this email.</p>
+</div>"""
+    return subject, text, html
+
+
+def _reset_email(username: str, code: str):
+    safe_name = _html_escape(username)
+    subject = "Reset your EchoVoice password"
+    text = (
+        f"Hi {username},\n\n"
+        f"Your EchoVoice password reset code is: {code}\n\n"
+        f"It expires in {CODE_TTL_SECONDS // 60} minutes. Enter it with your new "
+        "password to reset your account.\n\n"
+        "If you did not ask to reset your password, you can ignore this email; "
+        "your current password still works."
+    )
+    html = f"""\
+<div style="font-family:Arial,Helvetica,sans-serif;color:#1e293b;line-height:1.6">
+  <h2 style="color:#4338ca;margin:0 0 12px">EchoVoice</h2>
+  <p>Hi {safe_name},</p>
+  <p>Your password reset code is:</p>
+  <p style="font-size:30px;font-weight:bold;letter-spacing:6px;color:#4338ca;
+            background:#eef2ff;padding:14px 20px;border-radius:14px;display:inline-block">{code}</p>
+  <p>It expires in {CODE_TTL_SECONDS // 60} minutes. Enter it with your new password to reset
+     your account.</p>
+  <p style="color:#64748b;font-size:13px">If you did not ask to reset your password, you can ignore
+     this email; your current password still works.</p>
+</div>"""
+    return subject, text, html
+
+
+def _hash_code(code: str, salt_hex: str) -> str:
+    digest = hashlib.pbkdf2_hmac(
+        "sha256",
+        code.encode("utf-8"),
+        bytes.fromhex(salt_hex),
+        CODE_PBKDF2_ITERATIONS,
+    )
+    return digest.hex()
+
+
+def _verify_code(code: str, row: Any) -> bool:
+    return hmac.compare_digest(_hash_code(code, row["code_salt"]), row["code_hash"])
+
+
+def _issue_code(conn: Any, user_id: str, purpose: str) -> Optional[str]:
+    """Create one fresh code, or return None while the resend cooldown runs."""
+    now = datetime.now(timezone.utc)
+    latest = conn.execute(
+        "SELECT created_at FROM auth_code WHERE user_id = ? AND purpose = ? "
+        "ORDER BY created_at DESC LIMIT 1",
+        (user_id, purpose),
+    ).fetchone()
+    if latest is not None:
+        try:
+            age = (now - datetime.fromisoformat(latest["created_at"])).total_seconds()
+        except (TypeError, ValueError):
+            age = CODE_RESEND_SECONDS
+        if 0 <= age < CODE_RESEND_SECONDS:
+            return None
+
+    now_iso = now.isoformat()
+    # Only the newest code is usable, so a resend cannot leave an older one
+    # alive for an attacker to guess.
+    conn.execute(
+        "UPDATE auth_code SET used_at = ? WHERE user_id = ? AND purpose = ? "
+        "AND used_at IS NULL",
+        (now_iso, user_id, purpose),
+    )
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    salt = secrets.token_hex(16)
+    conn.execute(
+        "INSERT INTO auth_code "
+        "(code_id, user_id, purpose, code_hash, code_salt, created_at, expires_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (
+            uuid.uuid4().hex,
+            user_id,
+            purpose,
+            _hash_code(code, salt),
+            salt,
+            now_iso,
+            (now + CODE_TTL).isoformat(),
+        ),
+    )
+    conn.execute(
+        "DELETE FROM auth_code WHERE expires_at < ?",
+        ((now - timedelta(days=2)).isoformat(),),
+    )
+    return code
+
+
+def _consume_code(conn: Any, user_id: str, purpose: str, code: str) -> bool:
+    """Check the newest unused code, counting failures and burning it."""
+    row = conn.execute(
+        "SELECT code_id, code_hash, code_salt, attempts, expires_at "
+        "FROM auth_code WHERE user_id = ? AND purpose = ? AND used_at IS NULL "
+        "ORDER BY created_at DESC LIMIT 1",
+        (user_id, purpose),
+    ).fetchone()
+    if row is None:
+        return False
+
+    now = datetime.now(timezone.utc)
+    now_iso = now.isoformat()
+    try:
+        expired = datetime.fromisoformat(row["expires_at"]) <= now
+    except (TypeError, ValueError):
+        expired = True
+    attempts = int(row["attempts"] or 0)
+    if expired or attempts >= CODE_MAX_ATTEMPTS:
+        conn.execute(
+            "UPDATE auth_code SET used_at = ? WHERE code_id = ?",
+            (now_iso, row["code_id"]),
+        )
+        return False
+
+    if not _verify_code(code, row):
+        attempts += 1
+        conn.execute(
+            "UPDATE auth_code SET attempts = ?, used_at = ? WHERE code_id = ?",
+            (
+                attempts,
+                now_iso if attempts >= CODE_MAX_ATTEMPTS else None,
+                row["code_id"],
+            ),
+        )
+        return False
+
+    # Single use, even if two requests arrive together: only the request that
+    # flips used_at from NULL wins.
+    updated = conn.execute(
+        "UPDATE auth_code SET used_at = ? WHERE code_id = ? AND used_at IS NULL",
+        (now_iso, row["code_id"]),
+    ).rowcount
+    if updated != 1:
+        return False
+    conn.execute(
+        "UPDATE auth_code SET used_at = ? WHERE user_id = ? AND purpose = ? "
+        "AND used_at IS NULL",
+        (now_iso, user_id, purpose),
+    )
+    return True
+
+
 
 def _hash_password(password: str, salt: Optional[bytes] = None) -> str:
     salt = salt or secrets.token_bytes(16)
@@ -659,7 +1079,7 @@ def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-def _issue_token(conn: sqlite3.Connection, user_id: str) -> str:
+def _issue_token(conn: Any, user_id: str) -> str:
     token = secrets.token_urlsafe(32)
     expires = (datetime.now(timezone.utc) + AUTH_TOKEN_TTL).isoformat()
     conn.execute(
@@ -669,7 +1089,7 @@ def _issue_token(conn: sqlite3.Connection, user_id: str) -> str:
     return token
 
 
-def _require_user(authorization: Optional[str] = Header(None)) -> sqlite3.Row:
+def _require_user(authorization: Optional[str] = Header(None)) -> Any:
     """Resolve the bearer token to a user row, or raise 401."""
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(status_code=401, detail="Please log in to continue.")
@@ -698,7 +1118,7 @@ def _require_user(authorization: Optional[str] = Header(None)) -> sqlite3.Row:
         conn.close()
 
 
-def _profile_for(conn: sqlite3.Connection, user_id: str) -> ProfileData:
+def _profile_for(conn: Any, user_id: str) -> ProfileData:
     row = conn.execute(
         "SELECT name, age_years, gender, birthdate FROM user_profile WHERE user_id = ?",
         (user_id,),
@@ -713,13 +1133,13 @@ def _profile_for(conn: sqlite3.Connection, user_id: str) -> ProfileData:
     )
 
 
-def _attempts_for(conn: sqlite3.Connection, user_id: str) -> List[AttemptOut]:
+def _attempts_for(conn: Any, user_id: str) -> List[AttemptOut]:
     rows = conn.execute(
         """
         SELECT attempt_id, word_id, accuracy, stars, heard, per, wer, ts_ms
           FROM user_attempt
          WHERE user_id = ?
-         ORDER BY ts_ms ASC, rowid ASC
+         ORDER BY ts_ms ASC, attempt_id ASC
         """,
         (user_id,),
     ).fetchall()
@@ -739,7 +1159,7 @@ def _attempts_for(conn: sqlite3.Connection, user_id: str) -> List[AttemptOut]:
 
 
 def _auth_payload(
-    conn: sqlite3.Connection, user_id: str, token: str = ""
+    conn: Any, user_id: str, token: str = ""
 ) -> AuthResponse:
     user = conn.execute(
         "SELECT user_id, username, email FROM app_user WHERE user_id = ?", (user_id,)
@@ -848,8 +1268,11 @@ def _trim_silence(waveform: "np.ndarray") -> "np.ndarray":
     thinking pause, and the trailing silence before the stop gate fires. All of
     that costs encoder time without adding a phoneme, and quiet noise-only
     regions can also pull the CTC decoder toward the blank token. A 20 ms
-    energy gate with 120 ms padding keeps the whole word intact while cutting
-    the rest.
+    energy gate with generous padding keeps the whole word intact while
+    cutting the rest. The threshold is deliberately low and the padding long
+    (~250 ms each side): children's quiet onsets (the /k/ burst of "crying")
+    and nasal tails ("-ing") sit far below the vowel peak, and an aggressive
+    gate was clipping them into fragments the decoder heard as other words.
     """
     frame = 320  # 20 ms at 16 kHz
     if waveform.size < frame * 4:
@@ -861,12 +1284,12 @@ def _trim_silence(waveform: "np.ndarray") -> "np.ndarray":
 
     peak = float(np.max(np.abs(waveform)))
     noise = float(np.percentile(rms, 20))
-    threshold = max(noise * 3.0, peak * 0.05, 0.005)
+    threshold = max(noise * 2.2, peak * 0.025, 0.004)
     voiced = np.flatnonzero(rms >= threshold)
     if voiced.size == 0:
         return waveform
 
-    pad = int(0.12 * TARGET_SAMPLE_RATE)
+    pad = int(0.25 * TARGET_SAMPLE_RATE)
     start = max(0, int(voiced[0]) * frame - pad)
     end = min(waveform.size, (int(voiced[-1]) + 1) * frame + pad)
     min_len = int(0.35 * TARGET_SAMPLE_RATE)
@@ -896,12 +1319,18 @@ def root():
             ("GET", "/api/health", "status, ASR engine, phonemizer inventory"),
             ("POST", "/api/phonemize", "text to ARPAbet phonemes"),
             ("POST", "/api/transcribe", "audio to text (503 when ASR is disabled)"),
-            ("POST", "/api/auth/signup", "create an account, returns a bearer token"),
+            ("POST", "/api/auth/signup", "start signup and email a verification code"),
+            ("POST", "/api/auth/verify-email", "verify the code, returns a bearer token"),
+            ("POST", "/api/auth/resend-verification", "send a fresh verification code"),
+            ("POST", "/api/auth/forgot-password", "email a password reset code"),
+            ("POST", "/api/auth/reset-password", "set a new password with a reset code"),
             ("POST", "/api/auth/login", "log in, returns a bearer token"),
+            ("POST", "/api/auth/logout", "revoke the current bearer token"),
             ("GET", "/api/auth/me", "current account, profile and attempts"),
             ("PUT", "/api/me/profile", "update the logged-in learner profile"),
             ("GET", "/api/me/attempts", "list this account's practice attempts"),
             ("POST", "/api/me/attempts", "save one practice attempt"),
+            ("DELETE", "/api/me/attempts", "clear this account's practice attempts"),
             ("GET", "/api/profiles", "list saved child profiles"),
             ("POST", "/api/profile", "create or update a child profile"),
         )
@@ -967,6 +1396,8 @@ def health():
         asr_enabled=ASR_ENABLED,
         engine=ASR_ENGINE_KIND,
         engine_preference=ASR_ENGINE_PREF,
+        database=DB_BACKEND,
+        email_transport=EMAIL_TRANSPORT,
         **phonemizer_status(),
     )
 
@@ -1058,7 +1489,7 @@ async def transcribe(audio: UploadFile = File(...)):
 # --------------------------------------------------------------------------
 
 
-@app.post("/api/auth/signup", response_model=AuthResponse, status_code=201)
+@app.post("/api/auth/signup", response_model=SignupResponse, status_code=201)
 def signup(req: SignupRequest):
     username = (req.username or "").strip()
     email = (req.email or "").strip()
@@ -1072,35 +1503,245 @@ def signup(req: SignupRequest):
     if len(req.password or "") < 6:
         raise HTTPException(status_code=400, detail="Password must be at least 6 characters.")
 
+    password_hash = _hash_password(req.password)
+    now_iso = datetime.now(timezone.utc).isoformat()
     conn = _get_db_conn()
     try:
         with conn:
             duplicate = conn.execute(
-                "SELECT username, email FROM app_user WHERE username = ? OR email = ?",
+                "SELECT user_id, username, email, email_verified FROM app_user "
+                "WHERE lower(username) = lower(?) OR lower(email) = lower(?)",
                 (username, email),
             ).fetchone()
             if duplicate is not None:
-                if duplicate["username"].lower() == username.lower():
-                    raise HTTPException(status_code=409, detail="That username is already taken.")
-                raise HTTPException(status_code=409, detail="That email is already registered.")
+                same_username = duplicate["username"].lower() == username.lower()
+                same_email = duplicate["email"].lower() == email.lower()
+                if (
+                    same_username
+                    and same_email
+                    and not int(duplicate["email_verified"] or 0)
+                ):
+                    # The same person probably submitted the form twice or
+                    # reloaded. Send them to the code step instead of saying
+                    # their own account is taken.
+                    raise HTTPException(
+                        status_code=409,
+                        detail={
+                            "code": "email_unverified",
+                            "message": "This account is waiting for email verification. Enter the code we sent, or request a new one.",
+                            "email": email,
+                        },
+                    )
+                if same_username:
+                    raise HTTPException(
+                        status_code=409, detail="That username is already taken."
+                    )
+                raise HTTPException(
+                    status_code=409, detail="That email is already registered."
+                )
 
             user_id = uuid.uuid4().hex
-            conn.execute(
-                "INSERT INTO app_user (user_id, username, email, password_hash) "
-                "VALUES (?, ?, ?, ?)",
-                (user_id, username, email, _hash_password(req.password)),
-            )
+            try:
+                conn.execute(
+                    "INSERT INTO app_user "
+                    "(user_id, username, email, password_hash, email_verified, created_at) "
+                    "VALUES (?, ?, ?, ?, 0, ?)",
+                    (user_id, username, email, password_hash, now_iso),
+                )
+            except Exception as exc:
+                if is_unique_violation(exc):
+                    raise HTTPException(
+                        status_code=409,
+                        detail="That username or email is already registered.",
+                    )
+                raise
             # The learner profile starts with the chosen username; the profile
             # page can change it later.
             conn.execute(
-                "INSERT INTO user_profile (user_id, name) VALUES (?, ?)",
-                (user_id, username),
+                "INSERT INTO user_profile (user_id, name, updated_at) VALUES (?, ?, ?)",
+                (user_id, username, now_iso),
             )
-            token = _issue_token(conn, user_id)
-            payload = _auth_payload(conn, user_id, token)
+            code = _issue_code(conn, user_id, "verify")
     finally:
         conn.close()
-    return payload
+
+    # The account and code are committed before the network call, so a slow or
+    # failed provider never holds a database transaction open.
+    email_sent = False
+    if code:
+        subject, text, html = _verification_email(username, code)
+        email_sent = _send_email(email, subject, text, html)
+    if not email_sent:
+        logger.warning(
+            "Verification email for %s was not delivered (transport=%s)",
+            email,
+            EMAIL_TRANSPORT,
+        )
+
+    return SignupResponse(
+        username=username,
+        email=email,
+        email_sent=email_sent,
+        expires_in=CODE_TTL_SECONDS,
+        resend_after=CODE_RESEND_SECONDS,
+    )
+
+
+@app.post("/api/auth/verify-email", response_model=AuthResponse)
+def verify_email(req: VerifyEmailRequest):
+    email = (req.email or "").strip()
+    code = (req.code or "").strip()
+    if not _EMAIL_RE.match(email) or len(email) > 254:
+        raise HTTPException(status_code=400, detail="Please enter a valid email address.")
+    if not re.fullmatch(r"\d{6}", code):
+        raise HTTPException(
+            status_code=400, detail="Enter the 6-digit code from the email."
+        )
+
+    conn = _get_db_conn()
+    try:
+        user = conn.execute(
+            "SELECT user_id, username, email, email_verified FROM app_user "
+            "WHERE lower(email) = lower(?)",
+            (email,),
+        ).fetchone()
+        if user is None:
+            raise HTTPException(status_code=400, detail="That code is invalid or has expired.")
+        if int(user["email_verified"] or 0):
+            raise HTTPException(
+                status_code=400,
+                detail="That email is already verified. Please log in instead.",
+            )
+
+        # Commit the attempt counter even when the code is wrong.
+        with conn:
+            valid = _consume_code(conn, user["user_id"], "verify", code)
+        if not valid:
+            raise HTTPException(status_code=400, detail="That code is invalid or has expired.")
+
+        with conn:
+            conn.execute(
+                "UPDATE app_user SET email_verified = 1 WHERE user_id = ?",
+                (user["user_id"],),
+            )
+            token = _issue_token(conn, user["user_id"])
+            payload = _auth_payload(conn, user["user_id"], token)
+        return payload
+    finally:
+        conn.close()
+
+
+@app.post("/api/auth/resend-verification", response_model=MessageResponse)
+def resend_verification(req: ResendVerificationRequest):
+    """Send a fresh verification code, without revealing which emails exist."""
+    generic = MessageResponse(
+        status="sent",
+        message=GENERIC_VERIFY_MESSAGE,
+        resend_after=CODE_RESEND_SECONDS,
+    )
+    email = (req.email or "").strip()
+    if not _EMAIL_RE.match(email) or len(email) > 254:
+        return generic
+
+    conn = _get_db_conn()
+    try:
+        user = conn.execute(
+            "SELECT user_id, username, email_verified FROM app_user "
+            "WHERE lower(email) = lower(?)",
+            (email,),
+        ).fetchone()
+        if user is None or int(user["email_verified"] or 0):
+            return generic
+        with conn:
+            code = _issue_code(conn, user["user_id"], "verify")
+        if code:
+            subject, text, html = _verification_email(user["username"], code)
+            _send_email(email, subject, text, html)
+    finally:
+        conn.close()
+    return generic
+
+
+@app.post("/api/auth/forgot-password", response_model=MessageResponse)
+def forgot_password(req: ForgotPasswordRequest):
+    """Request a reset code. The reply is identical for unknown emails."""
+    generic = MessageResponse(
+        status="sent",
+        message=GENERIC_RESET_MESSAGE,
+        resend_after=CODE_RESEND_SECONDS,
+    )
+    email = (req.email or "").strip()
+    if not _EMAIL_RE.match(email) or len(email) > 254:
+        return generic
+
+    conn = _get_db_conn()
+    try:
+        user = conn.execute(
+            "SELECT user_id, username FROM app_user WHERE lower(email) = lower(?)",
+            (email,),
+        ).fetchone()
+        if user is None:
+            return generic
+        with conn:
+            code = _issue_code(conn, user["user_id"], "reset")
+        if code:
+            subject, text, html = _reset_email(user["username"], code)
+            _send_email(email, subject, text, html)
+    finally:
+        conn.close()
+    return generic
+
+
+@app.post("/api/auth/reset-password", response_model=MessageResponse)
+def reset_password(req: ResetPasswordRequest):
+    email = (req.email or "").strip()
+    code = (req.code or "").strip()
+    new_password = req.new_password or ""
+    if not _EMAIL_RE.match(email) or len(email) > 254:
+        raise HTTPException(status_code=400, detail="Please enter a valid email address.")
+    if not re.fullmatch(r"\d{6}", code):
+        raise HTTPException(
+            status_code=400, detail="Enter the 6-digit code from the email."
+        )
+    if len(new_password) < 6:
+        raise HTTPException(status_code=400, detail="Password must be at least 6 characters.")
+    if new_password != (req.confirm_password or ""):
+        raise HTTPException(status_code=400, detail="The two passwords do not match.")
+
+    conn = _get_db_conn()
+    try:
+        user = conn.execute(
+            "SELECT user_id FROM app_user WHERE lower(email) = lower(?)",
+            (email,),
+        ).fetchone()
+        if user is None:
+            raise HTTPException(status_code=400, detail="That code is invalid or has expired.")
+
+        with conn:
+            valid = _consume_code(conn, user["user_id"], "reset", code)
+        if not valid:
+            raise HTTPException(status_code=400, detail="That code is invalid or has expired.")
+
+        password_hash = _hash_password(new_password)
+        with conn:
+            # Receiving the code proves control of the mailbox, so an unverified
+            # account that completes a reset also becomes verified.
+            conn.execute(
+                "UPDATE app_user SET password_hash = ?, email_verified = 1 "
+                "WHERE user_id = ?",
+                (password_hash, user["user_id"]),
+            )
+            # A reset signs out every existing device.
+            conn.execute(
+                "DELETE FROM auth_session WHERE user_id = ?", (user["user_id"],)
+            )
+    finally:
+        conn.close()
+
+    return MessageResponse(
+        status="password_reset",
+        message="Your password has been updated. Please log in with the new password.",
+    )
 
 
 @app.post("/api/auth/login", response_model=AuthResponse)
@@ -1112,11 +1753,21 @@ def login(req: LoginRequest):
     conn = _get_db_conn()
     try:
         user = conn.execute(
-            "SELECT user_id, password_hash FROM app_user WHERE username = ?",
+            "SELECT user_id, password_hash, email, email_verified FROM app_user "
+            "WHERE lower(username) = lower(?)",
             (username,),
         ).fetchone()
         if user is None or not _verify_password(req.password, user["password_hash"]):
             raise HTTPException(status_code=401, detail="Incorrect username or password.")
+        if not int(user["email_verified"] or 0):
+            raise HTTPException(
+                status_code=403,
+                detail={
+                    "code": "email_unverified",
+                    "message": "Please verify your email before logging in.",
+                    "email": user["email"],
+                },
+            )
         with conn:
             token = _issue_token(conn, user["user_id"])
             payload = _auth_payload(conn, user["user_id"], token)
@@ -1128,7 +1779,7 @@ def login(req: LoginRequest):
 @app.post("/api/auth/logout")
 def logout(
     authorization: Optional[str] = Header(None),
-    user: sqlite3.Row = Depends(_require_user),
+    user: Any = Depends(_require_user),
 ):
     if authorization:
         token = authorization.split(" ", 1)[1].strip()
@@ -1145,7 +1796,7 @@ def logout(
 
 
 @app.get("/api/auth/me", response_model=AuthResponse)
-def me(user: sqlite3.Row = Depends(_require_user)):
+def me(user: Any = Depends(_require_user)):
     conn = _get_db_conn()
     try:
         return _auth_payload(conn, user["user_id"])
@@ -1154,7 +1805,7 @@ def me(user: sqlite3.Row = Depends(_require_user)):
 
 
 @app.put("/api/me/profile", response_model=ProfileData)
-def update_my_profile(req: ProfileUpdate, user: sqlite3.Row = Depends(_require_user)):
+def update_my_profile(req: ProfileUpdate, user: Any = Depends(_require_user)):
     name = (req.name or "").strip() if req.name is not None else None
     if name is not None and not name:
         raise HTTPException(status_code=400, detail="Name cannot be empty.")
@@ -1171,9 +1822,9 @@ def update_my_profile(req: ProfileUpdate, user: sqlite3.Row = Depends(_require_u
             new_gender = req.gender if req.gender is not None else (current["gender"] if current else "")
             new_birthdate = req.birthdate if req.birthdate is not None else (current["birthdate"] if current else "")
             conn.execute(
-                """
+                f"""
                 INSERT INTO user_profile (user_id, name, age_years, gender, birthdate, updated_at)
-                VALUES (?, ?, ?, ?, ?, datetime('now'))
+                VALUES (?, ?, ?, ?, ?, {SQL_NOW})
                 ON CONFLICT(user_id) DO UPDATE SET
                     name = excluded.name,
                     age_years = excluded.age_years,
@@ -1189,7 +1840,7 @@ def update_my_profile(req: ProfileUpdate, user: sqlite3.Row = Depends(_require_u
 
 
 @app.get("/api/me/attempts", response_model=List[AttemptOut])
-def list_my_attempts(user: sqlite3.Row = Depends(_require_user)):
+def list_my_attempts(user: Any = Depends(_require_user)):
     conn = _get_db_conn()
     try:
         return _attempts_for(conn, user["user_id"])
@@ -1198,7 +1849,7 @@ def list_my_attempts(user: sqlite3.Row = Depends(_require_user)):
 
 
 @app.post("/api/me/attempts", response_model=AttemptOut, status_code=201)
-def create_my_attempt(req: AttemptIn, user: sqlite3.Row = Depends(_require_user)):
+def create_my_attempt(req: AttemptIn, user: Any = Depends(_require_user)):
     attempt_id = uuid.uuid4().hex
     ts_ms = int(req.ts) if req.ts else int(_time.time() * 1000)
     per = float(req.per) if req.per is not None else float(max(0.0, 100.0 - req.accuracy))
@@ -1239,7 +1890,7 @@ def create_my_attempt(req: AttemptIn, user: sqlite3.Row = Depends(_require_user)
 
 
 @app.delete("/api/me/attempts")
-def clear_my_attempts(user: sqlite3.Row = Depends(_require_user)):
+def clear_my_attempts(user: Any = Depends(_require_user)):
     conn = _get_db_conn()
     try:
         with conn:
@@ -1280,7 +1931,8 @@ def save_profile(req: ProfileSaveRequest):
             else:
                 child_id = uuid.uuid4().hex
                 conn.execute(
-                    "INSERT INTO child (child_id, name, age_years) VALUES (?, ?, ?)",
+                    f"INSERT INTO child (child_id, name, age_years, created_at) "
+                    f"VALUES (?, ?, ?, {SQL_NOW})",
                     (child_id, name, req.age_years),
                 )
 
@@ -1316,7 +1968,9 @@ def get_profile():
     """Return the most recently created child profile plus latest session."""
     conn = _get_db_conn()
     try:
-        row = conn.execute("SELECT * FROM child ORDER BY rowid DESC LIMIT 1").fetchone()
+        row = conn.execute(
+            "SELECT * FROM child ORDER BY created_at DESC, child_id DESC LIMIT 1"
+        ).fetchone()
         if row is None:
             raise HTTPException(status_code=404, detail="No profile saved yet.")
 
@@ -1343,7 +1997,8 @@ def list_profiles():
     conn = _get_db_conn()
     try:
         rows = conn.execute(
-            "SELECT child_id, name, age_years FROM child ORDER BY rowid DESC"
+            "SELECT child_id, name, age_years FROM child "
+            "ORDER BY created_at DESC, child_id DESC"
         ).fetchall()
         return {"profiles": [dict(r) for r in rows]}
     finally:

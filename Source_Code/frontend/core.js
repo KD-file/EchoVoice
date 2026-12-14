@@ -63,6 +63,15 @@
       { id: 'finger', word: 'finger', phonetic: '/f ɪ ŋ g ər/', emoji: '✋', description: 'Noun: Refers to the body part—one of the four digits on a hand—or something shaped like one (such as a finger of land or a ladyfinger pastry).', soundCue: 'finger.', bgClass: 'bg-rose-50 border-rose-200', badgeClass: 'bg-rose-100 text-rose-900', category: 'Body Parts' },
       { id: 'thumb', word: 'thumb', phonetic: '/θ ʌ m/', emoji: '👍', description: 'Noun: A thumb is the short, thick first digit of the human hand, set lower and apart from the other four fingers so it can oppose them to grasp and hold objects.', soundCue: 'thumb.', bgClass: 'bg-rose-50 border-rose-200', badgeClass: 'bg-rose-100 text-rose-900', category: 'Body Parts' },
       { id: 'teeth', word: 'teeth', phonetic: '/t iː θ/', emoji: '🦷', description: 'Plural Noun (Primary): Refers to the set of teeth in a mouth, or the pointed, tooth-like projections on objects such as a comb, saw, or gear.', soundCue: 'teeth.', bgClass: 'bg-rose-50 border-rose-200', badgeClass: 'bg-rose-100 text-rose-900', category: 'Body Parts' },
+      { id: 'head', word: 'head', phonetic: '/h ɛ d/', emoji: '🧑', description: 'Noun: The top part of the body that contains the brain, face, and hair.', soundCue: 'head.', bgClass: 'bg-rose-50 border-rose-200', badgeClass: 'bg-rose-100 text-rose-900', category: 'Body Parts' },
+      { id: 'hand', word: 'hand', phonetic: '/h æ n d/', emoji: '🖐️', description: 'Noun: The part at the end of the arm, with fingers and a thumb, used for holding and touching.', soundCue: 'hand.', bgClass: 'bg-rose-50 border-rose-200', badgeClass: 'bg-rose-100 text-rose-900', category: 'Body Parts' },
+      { id: 'foot', word: 'foot', phonetic: '/f ʊ t/', emoji: '🦶', description: 'Noun: The part at the end of the leg that you stand and walk on, with toes and a heel.', soundCue: 'foot.', bgClass: 'bg-rose-50 border-rose-200', badgeClass: 'bg-rose-100 text-rose-900', category: 'Body Parts' },
+      { id: 'eye', word: 'eye', phonetic: '/aɪ/', emoji: '👁️', description: 'Noun: One of the two organs in the face that let you see.', soundCue: 'eye.', bgClass: 'bg-rose-50 border-rose-200', badgeClass: 'bg-rose-100 text-rose-900', category: 'Body Parts' },
+      { id: 'ear', word: 'ear', phonetic: '/ɪr/', emoji: '👂', description: 'Noun: One of the two parts on the side of the head used for hearing.', soundCue: 'ear.', bgClass: 'bg-rose-50 border-rose-200', badgeClass: 'bg-rose-100 text-rose-900', category: 'Body Parts' },
+      { id: 'nose', word: 'nose', phonetic: '/n oʊ z/', emoji: '👃', description: 'Noun: The part of the face used for breathing and smelling.', soundCue: 'nose.', bgClass: 'bg-rose-50 border-rose-200', badgeClass: 'bg-rose-100 text-rose-900', category: 'Body Parts' },
+      { id: 'mouth', word: 'mouth', phonetic: '/m aʊ θ/', emoji: '👄', description: 'Noun: The opening in the face used for eating, speaking, and breathing.', soundCue: 'mouth.', bgClass: 'bg-rose-50 border-rose-200', badgeClass: 'bg-rose-100 text-rose-900', category: 'Body Parts' },
+      { id: 'arm', word: 'arm', phonetic: '/ɑr m/', emoji: '💪', description: 'Noun: The long body part between the shoulder and the hand, used for reaching and lifting.', soundCue: 'arm.', bgClass: 'bg-rose-50 border-rose-200', badgeClass: 'bg-rose-100 text-rose-900', category: 'Body Parts' },
+      { id: 'leg', word: 'leg', phonetic: '/l ɛ g/', emoji: '🦵', description: 'Noun: The long body part between the hip and the foot, used for standing and walking.', soundCue: 'leg.', bgClass: 'bg-rose-50 border-rose-200', badgeClass: 'bg-rose-100 text-rose-900', category: 'Body Parts' },
       { id: 'apple', word: 'apple', phonetic: '/ˈæ p ə l/', emoji: '🍎', description: 'Noun:  An apple is a round, crisp fruit with red, yellow, or green skin and firm white flesh, grown on an apple tree (Malus domestica).', soundCue: 'apple.', bgClass: 'bg-emerald-50 border-emerald-200', badgeClass: 'bg-emerald-100 text-emerald-900', category: 'Random Words' },
       { id: 'ball', word: 'ball', phonetic: '/b ɔ l/', emoji: '⚽', description: 'Noun: A ball is a solid or hollow spherical (round) object used in games and sports for throwing, hitting, or kicking, or a formal social gathering for dancing.', soundCue: 'ball.', bgClass: 'bg-emerald-50 border-emerald-200', badgeClass: 'bg-emerald-100 text-emerald-900', category: 'Random Words' },
       { id: 'balloon', word: 'balloon', phonetic: '/b ə l uː n/', emoji: '🎈', description: 'Noun: A flexible, inflatable bag (typically made of rubber or foil) filled with air or helium to float as a toy or decoration, or a large hot-air craft designed to carry passengers through the sky.', soundCue: 'balloon.', bgClass: 'bg-emerald-50 border-emerald-200', badgeClass: 'bg-emerald-100 text-emerald-900', category: 'Random Words' },
@@ -110,9 +119,14 @@
       { id: 'crying', word: 'crying', phonetic: '/k r aɪ ɪ ŋ/', emoji: '😢', description: 'Shedding tears when feeling sad, hurt, or upset.', soundCue: 'crying.', bgClass: 'bg-sky-50 border-sky-200', badgeClass: 'bg-sky-100 text-sky-900', category: 'Actions' },
       { id: 'go', word: 'go', phonetic: '/g oʊ/', emoji: '🚶', description: 'To move or travel from one place to another.', soundCue: 'go.', bgClass: 'bg-sky-50 border-sky-200', badgeClass: 'bg-sky-100 text-sky-900', category: 'Actions' },
       { id: 'jumping', word: 'jumping', phonetic: '/dʒ ʌ m p ɪ ŋ/', emoji: '🦘', description: 'Pushing yourself off the ground into the air using your legs.', soundCue: 'jumping.', bgClass: 'bg-sky-50 border-sky-200', badgeClass: 'bg-sky-100 text-sky-900', category: 'Actions' },
-      { id: 'quack', word: 'quack', phonetic: '/k w æ k/', emoji: '🦆', description: 'The loud, harsh sound made by a duck.', soundCue: 'quack.', bgClass: 'bg-sky-50 border-sky-200', badgeClass: 'bg-sky-100 text-sky-900', category: 'Actions' },
       { id: 'swimming', word: 'swimming', phonetic: '/s w ɪ m ɪ ŋ/', emoji: '🏊', description: 'Moving through water using your arms and legs.', soundCue: 'swimming.', bgClass: 'bg-sky-50 border-sky-200', badgeClass: 'bg-sky-100 text-sky-900', category: 'Actions' },
       { id: 'swing', word: 'swing', phonetic: '/s w ɪ ŋ/', emoji: '🛝', description: 'To move back and forth through the air while hanging from a seat or bar.', soundCue: 'swing.', bgClass: 'bg-sky-50 border-sky-200', badgeClass: 'bg-sky-100 text-sky-900', category: 'Actions' },
+      { id: 'run', word: 'run', phonetic: '/r ʌ n/', emoji: '🏃', description: 'Moving quickly on your feet, faster than walking.', soundCue: 'run.', bgClass: 'bg-sky-50 border-sky-200', badgeClass: 'bg-sky-100 text-sky-900', category: 'Actions' },
+      { id: 'walk', word: 'walk', phonetic: '/w ɔ k/', emoji: '🚶', description: 'Moving along on your feet at a slow, steady pace.', soundCue: 'walk.', bgClass: 'bg-sky-50 border-sky-200', badgeClass: 'bg-sky-100 text-sky-900', category: 'Actions' },
+      { id: 'eat', word: 'eat', phonetic: '/iː t/', emoji: '🍽️', description: 'Putting food in your mouth and chewing it.', soundCue: 'eat.', bgClass: 'bg-sky-50 border-sky-200', badgeClass: 'bg-sky-100 text-sky-900', category: 'Actions' },
+      { id: 'drink', word: 'drink', phonetic: '/d r ɪ ŋ k/', emoji: '🥛', description: 'Taking liquid into your mouth and swallowing it.', soundCue: 'drink.', bgClass: 'bg-sky-50 border-sky-200', badgeClass: 'bg-sky-100 text-sky-900', category: 'Actions' },
+      { id: 'sleep', word: 'sleep', phonetic: '/s l iː p/', emoji: '😴', description: 'Resting with your eyes closed, usually at night, so your body can rest.', soundCue: 'sleep.', bgClass: 'bg-sky-50 border-sky-200', badgeClass: 'bg-sky-100 text-sky-900', category: 'Actions' },
+      { id: 'dance', word: 'dance', phonetic: '/d æ n s/', emoji: '💃', description: 'Moving your body rhythmically to music.', soundCue: 'dance.', bgClass: 'bg-sky-50 border-sky-200', badgeClass: 'bg-sky-100 text-sky-900', category: 'Actions' },
       { id: 'red', word: 'red', phonetic: '/r ɛ d/', emoji: '🔴', description: 'Red is a bright warm color like an apple.', soundCue: 'red.', bgClass: 'bg-purple-50 border-purple-200', badgeClass: 'bg-purple-100 text-purple-900', category: 'Colors & Numbers' },
       { id: 'orange', word: 'orange', phonetic: '/ɔː r ɪ n dʒ/', emoji: '🟠', description: 'Orange is a warm color like an orange fruit.', soundCue: 'orange.', bgClass: 'bg-purple-50 border-purple-200', badgeClass: 'bg-purple-100 text-purple-900', category: 'Colors & Numbers' },
       { id: 'yellow', word: 'yellow', phonetic: '/j ɛ l oʊ/', emoji: '🟡', description: 'Yellow is a bright color like the sun.', soundCue: 'yellow.', bgClass: 'bg-purple-50 border-purple-200', badgeClass: 'bg-purple-100 text-purple-900', category: 'Colors & Numbers' },
@@ -229,12 +243,26 @@
       g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.04); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
       o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + dur + 0.05);
     }
+    let musicSuspendedForRecording = false;
     function startMusic() {
       const a = document.getElementById('bg-music');
-      if (!state.settings.music || !a) return;
+      if (musicSuspendedForRecording || !state.settings.music || !a) return;
       try { a.volume = 0.35; a.play(); } catch (e) {}
     }
     function stopMusic() { const a = document.getElementById('bg-music'); if (a) { a.pause(); a.currentTime = 0; } }
+    // Background music must stay off from the moment the child taps "Try"
+    // until the recorder stops (the child has finished the word). The flag
+    // also blocks the global pointerdown handler below from restarting the
+    // music mid-take.
+    function pauseMusicForRecording() {
+      musicSuspendedForRecording = true;
+      stopMusic();
+    }
+    function resumeMusicAfterRecording() {
+      if (!musicSuspendedForRecording) return;
+      musicSuspendedForRecording = false;
+      if (state.settings.music) startMusic();
+    }
     function chime() { if (!state.settings.sound) return; [523.25, 659.25, 783.99].forEach((f, i) => tone(f, 0.45, 0.09, 'triangle', i * 0.12)); }
     // Short, soft "tap" played for every click. Two quick notes make it much
     // easier to hear than the old single 660 Hz blip, while staying gentle.
@@ -354,8 +382,22 @@
       let data = null;
       try { data = await res.json(); } catch (e) {}
       if (!res.ok) {
-        const err = new Error((data && (data.detail || data.message)) || `Request failed (${res.status})`);
+        let message = `Request failed (${res.status})`;
+        let code = null;
+        if (data) {
+          if (typeof data.detail === 'string') {
+            message = data.detail;
+          } else if (data.detail && typeof data.detail === 'object') {
+            message = data.detail.message || data.detail.detail || message;
+            code = data.detail.code || null;
+          } else if (data.message) {
+            message = data.message;
+          }
+        }
+        const err = new Error(message);
         err.status = res.status;
+        err.code = code;
+        err.data = data;
         throw err;
       }
       return data;
@@ -406,10 +448,64 @@
       try { localStorage.removeItem(AUTH_KEY); } catch (e) {}
     }
 
-    async function signupAccount({ email, username, password }) {
-      const data = await api('/api/auth/signup', { method: 'POST', body: { email, username, password }, auth: false });
+    // The sign-up wizard has two steps. The pending email lives here so the
+    // login page can send an unverified child straight to the code step.
+    let verificationTarget = null;
+    function setVerificationTarget(target) {
+      verificationTarget =
+        target && target.email
+          ? { email: String(target.email), username: String(target.username || '') }
+          : null;
+    }
+    function getVerificationTarget() {
+      return verificationTarget;
+    }
+
+    async function requestSignup({ email, username, password }) {
+      return api('/api/auth/signup', {
+        method: 'POST',
+        body: { email, username, password },
+        auth: false,
+      });
+    }
+
+    async function verifyEmailCode({ email, code }) {
+      const data = await api('/api/auth/verify-email', {
+        method: 'POST',
+        body: { email, code },
+        auth: false,
+      });
       applyAccount(data);
       return data;
+    }
+
+    async function resendVerification({ email }) {
+      return api('/api/auth/resend-verification', {
+        method: 'POST',
+        body: { email },
+        auth: false,
+      });
+    }
+
+    async function forgotPassword({ email }) {
+      return api('/api/auth/forgot-password', {
+        method: 'POST',
+        body: { email },
+        auth: false,
+      });
+    }
+
+    async function resetPassword({ email, code, password }) {
+      return api('/api/auth/reset-password', {
+        method: 'POST',
+        body: {
+          email,
+          code,
+          new_password: password,
+          confirm_password: password,
+        },
+        auth: false,
+      });
     }
 
     async function loginAccount({ username, password }) {
@@ -862,7 +958,7 @@ const binders = {};
     function render() {
       // Accounts are required now. If a stale screen is ever requested without
       // a token (for example after the session expires) go back to login.
-      if (!state.token && state.currentScreen !== 'login' && state.currentScreen !== 'signup') {
+      if (!state.token && !['login', 'signup', 'forgot'].includes(state.currentScreen)) {
         state.currentScreen = 'login';
       }
       const ssl = document.getElementById('status-sound-label'); if (ssl) ssl.textContent = state.settings.sound ? 'On' : 'Off';
@@ -891,7 +987,12 @@ const binders = {};
     // dropped instead of being transcribed and scored after the child left.
     let discardRecording = false;
     const MIC_CONSTRAINTS = {
-      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      // noiseSuppression stays OFF: Chrome's suppressor eats the quiet
+      // consonants children produce ("c" in "crying", final "-ing"), which
+      // truncation-prone ASR then mishears. Background music and the guide
+      // voice are paused during a take, so echoCancellation alone is enough
+      // to stop speaker feedback.
+      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: false, autoGainControl: true },
     };
 
     function cancelRecording() {
@@ -1079,6 +1180,11 @@ const binders = {};
     async function startRecordingAttempt() {
       if (isRecording || isProcessing || isStartingRecording) return;
       isStartingRecording = true;
+      let recordingStarted = false;
+      // Tapping "Try" stops the background music at once, and it stays stopped
+      // while the child speaks. It only comes back in onstop below — after the
+      // silence detector (or timeout) ends the take, i.e. the word is finished.
+      pauseMusicForRecording();
       try {
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
           showToast('This browser cannot record audio. Please use Chrome or Edge.');
@@ -1098,11 +1204,13 @@ const binders = {};
 
         recordedChunks = [];
         const mt = ['audio/webm', 'audio/ogg', 'audio/mp4'].find(t => window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t));
-        mediaRecorder = mt ? new MediaRecorder(stream, { mimeType: mt }) : new MediaRecorder(stream);
+        mediaRecorder = mt
+          ? new MediaRecorder(stream, { mimeType: mt, audioBitsPerSecond: 128000 })
+          : new MediaRecorder(stream, { audioBitsPerSecond: 128000 });
         mediaRecorder.ondataavailable = (e) => { if (e.data && e.data.size > 0) recordedChunks.push(e.data); };
 
-        const CALIBRATION_MS = 350;   // learn the room before deciding what is speech
-        const SILENCE_MS = 700;      // stop this long after the last voiced frame
+        const CALIBRATION_MS = 250;   // learn the room before deciding what is speech
+        const SILENCE_MS = 1100;      // stop this long after the last voiced frame (slow child speech pauses mid-word)
         const NO_SPEECH_MS = 3200;   // give up if the child never starts
         const MAX_MS = 6000;         // hard cap (longest phrase is ~2 s)
 
@@ -1154,10 +1262,10 @@ const binders = {};
                 return;
               }
               if (!thresholdComputed) {
-                // 20th percentile ignores the child's own voice and keeps the
+                // 10th percentile ignores the child's own voice and keeps the
                 // steady background level, so a noisy room raises the gate.
                 const sorted = calibration.slice().sort((a, b) => a - b);
-                const ambient = sorted.length ? sorted[Math.floor(sorted.length * 0.2)] : 0;
+                const ambient = sorted.length ? sorted[Math.floor(sorted.length * 0.1)] : 0;
                 threshold = Math.max(0.012, ambient * 3);
                 thresholdComputed = true;
               }
@@ -1170,7 +1278,7 @@ const binders = {};
                   peakRms = rms;
                 }
               } else {
-                const hold = Math.max(threshold * 0.8, peakRms * 0.35);
+                const hold = Math.max(threshold * 0.8, peakRms * 0.25);
                 if (rms > hold) {
                   lastVoiceAt = now;
                   if (rms > peakRms) peakRms = rms;
@@ -1201,6 +1309,10 @@ const binders = {};
           try { if (highpass) highpass.disconnect(); } catch (e) {}
           try { if (analyser) analyser.disconnect(); } catch (e) {}
           isRecording = false;
+          // The child has finished the word (the recorder only stops after
+          // ~0.7 s of silence, a no-speech timeout, or the hard cap), so the
+          // background music may resume now — not before.
+          resumeMusicAfterRecording();
           if (discardRecording) {
             discardRecording = false;
             return;
@@ -1228,6 +1340,7 @@ const binders = {};
         };
 
         mediaRecorder.start();
+        recordingStarted = true;
         isRecording = true;
         // Only now is the microphone actually live, so this is when the child
         // should be asked to speak.
@@ -1238,6 +1351,11 @@ const binders = {};
         state.practiceState = 'idle'; render();
       } finally {
         isStartingRecording = false;
+        // If the take never started (no mic, unsupported browser, ...), put
+        // the music back right away. A started take instead resumes in
+        // onstop, once the child has finished the word — resuming here would
+        // restart it while they are still speaking.
+        if (!recordingStarted) resumeMusicAfterRecording();
       }
     }
     async function performLogout() {
@@ -1264,6 +1382,7 @@ const binders = {};
         if (a === 'go-home') navigateTo('home');
         if (a === 'go-login') navigateTo('login');
         if (a === 'go-signup') navigateTo('signup');
+        if (a === 'go-forgot') navigateTo('forgot');
         if (a === 'go-settings') navigateTo('settings');
         if (a === 'go-profile') { state.profile.savedMessage = ''; navigateTo('profile'); }
         if (a === 'go-report') navigateTo('report');
@@ -1330,7 +1449,8 @@ export async function boot() {
 export {
   STORE_KEY, AUTH_KEY, LAST_USER_KEY, state, MOODS, CATEGORIES,
   WORDS, saveStore, loadStore, showToast, lastUsername,
-  confirmAction, escapeHtml, startMusic, stopMusic, chime,
+  confirmAction, escapeHtml, startMusic, stopMusic, pauseMusicForRecording,
+  resumeMusicAfterRecording, chime,
   duckMusic, speakWord, getFemaleVoice, dayKey,
   keyOffset, attemptsOn, starsFor, wordName,
   getSelectedWord, avg, totalStars, recordAttempt,
@@ -1341,7 +1461,9 @@ export {
   navigateTo, updatePrototypeNavHighlight, render, ECHOVOICE_BACKEND_URL,
   checkBackend, phonemize, levenshteinAlign, analyzeAndRecord,
   transcribeBlob, startRecordingAttempt, binders, screenContainer,
-  api, signupAccount, loginAccount, logoutAccount, restoreAccount,
+  api, requestSignup, verifyEmailCode, resendVerification, forgotPassword,
+  resetPassword, setVerificationTarget, getVerificationTarget,
+  loginAccount, logoutAccount, restoreAccount,
   clearAccount, saveProfileToServer, clearAttemptsOnServer,
   prepareMicrophone, releaseMicrophone,
 };

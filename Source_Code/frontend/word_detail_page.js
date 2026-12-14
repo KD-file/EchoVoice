@@ -1,5 +1,5 @@
 /* EchoVoice — Word practice page. */
-import { binders, escapeHtml, getSelectedWord, pages, prepareMicrophone, renderInterfaceWithExternalGuide, renderTopNav, shell, speakWord, startRecordingAttempt, state } from './core.js';
+import { binders, escapeHtml, getSelectedWord, pages, pauseMusicForRecording, prepareMicrophone, renderInterfaceWithExternalGuide, renderTopNav, shell, speakWord, startRecordingAttempt, state } from './core.js';
 
 function renderWordDetailScreen() {
   const w = getSelectedWord();
@@ -51,6 +51,9 @@ export function bindWordDetailScreen() {
   const tryBtn = document.getElementById('btn-try-word');
   if (tryBtn) tryBtn.addEventListener('click', () => {
     if (state.practiceState === 'listening' || state.practiceState === 'processing') return;
+    // Stop the music the instant "Try" is tapped; startRecordingAttempt keeps
+    // it off until the child finishes the word, then resumes it.
+    pauseMusicForRecording();
     startRecordingAttempt();
   });
 }
