@@ -1,0 +1,20 @@
+﻿# EchoVoice backend deployment dependencies.
+# Local development can keep using Dependencies_Environment/requirements.txt.
+#
+# This file installs the NumPy HuBERT engine, so torch/transformers (several GB)
+# are deliberately absent. The engine decodes audio with soundfile/ffmpeg.
+fastapi>=0.111
+uvicorn[standard]>=0.30
+python-multipart>=0.0.9
+
+numpy>=1.26,<3
+scipy>=1.11
+safetensors>=0.4
+soundfile>=0.12
+
+g2p_en>=2.1
+
+# PostgreSQL driver for the deployed database. The [binary] extra ships
+# prebuilt wheels, so the image does not need a C compiler.
+psycopg[binary]>=3.1
+gradio>=4.0
