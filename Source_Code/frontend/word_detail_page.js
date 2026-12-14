@@ -1,5 +1,5 @@
 /* EchoVoice — Word practice page. */
-import { binders, escapeHtml, getSelectedWord, pages, renderInterfaceWithExternalGuide, renderTopNav, shell, speakWord, startRecordingAttempt, state } from './core.js';
+import { binders, escapeHtml, getSelectedWord, pages, prepareMicrophone, renderInterfaceWithExternalGuide, renderTopNav, shell, speakWord, startRecordingAttempt, state } from './core.js';
 
 function renderWordDetailScreen() {
   const w = getSelectedWord();
@@ -41,8 +41,13 @@ function renderWordDetailScreen() {
 pages['word-detail'] = renderWordDetailScreen;
 
 export function bindWordDetailScreen() {
+  // Open the microphone now, while the child is still looking at the word, so
+  // tapping "Try" records on the first frame instead of waiting for the device.
+  prepareMicrophone().catch(() => {});
   const hear = document.getElementById('btn-hear-word');
-  if (hear) hear.addEventListener('click', () => { const w = getSelectedWord(); speakWord(`${w.word}. ${w.description}`, w.soundCue); });
+  // "Hear" must say the target word only. Reading the description at the same
+  // time made it impossible to hear the pronunciation being practised.
+  if (hear) hear.addEventListener('click', () => { const w = getSelectedWord(); speakWord(w.word, w.soundCue); });
   const tryBtn = document.getElementById('btn-try-word');
   if (tryBtn) tryBtn.addEventListener('click', () => {
     if (state.practiceState === 'listening' || state.practiceState === 'processing') return;

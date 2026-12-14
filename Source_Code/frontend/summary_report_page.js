@@ -1,5 +1,5 @@
 /* EchoVoice — Summary Report page. */
-import { WORDS, attemptsOn, avg, binders, computeStreak, dayKey, escapeHtml, exportCsv, generateChildReportPDF, generateClinicianReportPDF, keyOffset, pages, render, renderInterfaceWithExternalGuide, renderTopNav, saveStore, shell, showToast, state, wordName } from './core.js';
+import { WORDS, attemptsOn, avg, binders, clearAttemptsOnServer, computeStreak, dayKey, escapeHtml, exportCsv, generateChildReportPDF, generateClinicianReportPDF, keyOffset, pages, render, renderInterfaceWithExternalGuide, renderTopNav, saveStore, shell, showToast, state, wordName } from './core.js';
 
 /* REPORT — the game's summary (attempts, unique words, accuracy, WER, PER, best word) + daily + weekly */
 function dayCard(label, off, tone) {
@@ -22,7 +22,6 @@ function dayCard(label, off, tone) {
 
 function renderReportScreen() {
   const all = state.attempts;
-  const hasDemo = all.some((a) => a.demo);
   const uniqueAll = new Set(all.map((a) => a.wordId)).size;
   const perWord = {};
   all.forEach((a) => { (perWord[a.wordId] = perWord[a.wordId] || []).push(a.accuracy); });
@@ -45,7 +44,6 @@ function renderReportScreen() {
         <div><h1 id="report-heading" class="font-display text-2xl sm:text-3xl font-bold text-slate-900">REPORT</h1><p class="text-sm sm:text-base font-medium text-slate-600">Summary, Daily Report &amp; Weekly Progress</p></div>
         <button type="button" data-action="go-home" class="btn-tactile px-4 py-2 rounded-2xl bg-white hover:bg-indigo-50 text-indigo-800 font-bold text-sm border-2 border-indigo-200">← Home</button>
       </div>
-      ${hasDemo ? `<div class="mb-4 rounded-2xl bg-amber-50 border border-amber-200 px-4 py-2.5 text-xs sm:text-sm font-semibold text-amber-950">Sample data shown. Practice a word and it will be replaced with your own results.</div>` : ''}
       <div class="space-y-4">
         <div class="p-4 sm:p-5 rounded-3xl bg-indigo-50/90 border-2 border-indigo-200">
           <div class="flex items-center justify-between gap-2 mb-3"><span class="font-display text-lg font-bold text-indigo-950">Summary</span><span class="px-3 py-1 rounded-full bg-indigo-600 text-white text-xs font-bold">All time</span></div>
@@ -83,6 +81,10 @@ export function bindReportScreen() {
   const cp = document.getElementById('btn-child-pdf'); if (cp) cp.addEventListener('click', generateChildReportPDF);
   const clp = document.getElementById('btn-clinician-pdf'); if (clp) clp.addEventListener('click', generateClinicianReportPDF);
   const clr = document.getElementById('btn-clear-data');
-  if (clr) clr.addEventListener('click', () => { state.attempts = []; state.lastAttempt = null; saveStore(); render(); showToast('Practice data cleared.'); });
+  if (clr) clr.addEventListener('click', async () => {
+    const ok = await clearAttemptsOnServer();
+    state.attempts = []; state.lastAttempt = null; saveStore(); render();
+    showToast(ok ? 'Practice data cleared.' : 'Cleared here, but the server could not be reached.');
+  });
 }
 binders['report'] = bindReportScreen;

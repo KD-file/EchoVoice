@@ -1,9 +1,10 @@
 -- EchoVoice logical schema (SQLite-compatible DDL)
--- Implements the ERD in Documentation/06_erd.md. The deployed app currently
--- persists only in browser localStorage (see word_bank.json and
--- sample_attempt.json); this is the target schema for a future
--- multi-device / clinician-facing backend (e.g. the manuscript's clinical
--- validation phase with a real database instead of localStorage).
+-- Implements the ERD in Documentation/06_erd.md. The deployed app creates a
+-- smaller operational set in Source_Code/backend/app.py (app_user,
+-- auth_session, user_profile, user_attempt, child, session); this file is the
+-- normalized target model for the multi-device / clinician-facing phase of
+-- the manuscript's clinical validation instead of the original localStorage
+-- prototype.
 
 PRAGMA foreign_keys = ON;
 

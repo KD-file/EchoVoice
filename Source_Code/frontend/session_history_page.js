@@ -1,5 +1,5 @@
 /* EchoVoice — Session History page. */
-import { binders, escapeHtml, pages, render, renderInterfaceWithExternalGuide, renderTopNav, saveStore, shell, showToast, state, wordName } from './core.js';
+import { binders, clearAttemptsOnServer, escapeHtml, pages, render, renderInterfaceWithExternalGuide, renderTopNav, saveStore, shell, showToast, state, wordName } from './core.js';
 
 function renderHistoryScreen() {
   const rows = [...state.attempts].reverse().map((a) => {
@@ -45,6 +45,10 @@ pages['history'] = renderHistoryScreen;
 
 export function bindHistoryScreen() {
   const ch = document.getElementById('btn-clear-history');
-  if (ch) ch.addEventListener('click', () => { state.attempts = []; state.lastAttempt = null; saveStore(); render(); showToast('Session history cleared.'); });
+  if (ch) ch.addEventListener('click', async () => {
+    const ok = await clearAttemptsOnServer();
+    state.attempts = []; state.lastAttempt = null; saveStore(); render();
+    showToast(ok ? 'Session history cleared.' : 'Cleared here, but the server could not be reached.');
+  });
 }
 binders['history'] = bindHistoryScreen;

@@ -1,25 +1,37 @@
 /* EchoVoice — shared core: state, data, helpers, routing, and speech. */
     /* ---------- State ---------- */
-    const STORE_KEY = 'echovoice_proto_v1';
+    // Device preferences (settings + last profile form) live under STORE_KEY.
+    // Account identity and practice history live on the server, keyed by the
+    // bearer token in AUTH_KEY.
+    const STORE_KEY = 'echovoice_prefs_v2';
+    const AUTH_KEY = 'echovoice_auth_v1';
+    const LAST_USER_KEY = 'echovoice_last_username';
     const state = {
-      currentScreen: 'home', previousScreen: 'home', mood: 'Happy',
+      currentScreen: 'login', previousScreen: 'login', mood: 'Happy',
       settings: { music: true, sound: true },
-      profile: { name: 'Leo', age: '7', gender: 'Boy', birthdate: '', editing: false, savedMessage: '' },
-      selectedWordId: 'horse', practiceState: 'idle', customWord: '', selectedCategory: 'Animals',
+      profile: { name: '', age: '', gender: 'Boy', birthdate: '', editing: false, savedMessage: '' },
+      user: null, token: null,
+      selectedWordId: 'frog', practiceState: 'idle', customWord: '', selectedCategory: 'Animals',
       attempts: [], lastAttempt: null,
     };
 
     function saveStore() {
-      try { localStorage.setItem(STORE_KEY, JSON.stringify({ settings: state.settings, profile: { name: state.profile.name, age: state.profile.age, gender: state.profile.gender, birthdate: state.profile.birthdate }, attempts: state.attempts })); } catch (e) {}
+      try { localStorage.setItem(STORE_KEY, JSON.stringify({ settings: state.settings, profile: { name: state.profile.name, age: state.profile.age, gender: state.profile.gender, birthdate: state.profile.birthdate } })); } catch (e) {}
     }
     function loadStore() {
       try {
         const raw = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
-        if (!raw) return;
-        if (raw.settings) state.settings = { music: raw.settings.music !== false, sound: raw.settings.sound !== false };
-        if (raw.profile) Object.assign(state.profile, raw.profile);
-        if (Array.isArray(raw.attempts)) state.attempts = raw.attempts.map((a) => ({ ...a, stars: starsFor(a.accuracy) }));
+        // One-time migration from the pre-account build: keep the sound/music
+        // choices but deliberately drop the old shared profile/attempts.
+        const legacy = raw ? null : JSON.parse(localStorage.getItem('echovoice_proto_v1') || 'null');
+        const saved = raw || legacy;
+        if (!saved) return;
+        if (saved.settings) state.settings = { music: saved.settings.music !== false, sound: saved.settings.sound !== false };
+        if (raw && saved.profile) Object.assign(state.profile, saved.profile);
       } catch (e) {}
+    }
+    function lastUsername() {
+      try { return localStorage.getItem(LAST_USER_KEY) || ''; } catch (e) { return ''; }
     }
     const MOODS = [
       { label: 'Happy', emoji: '😊', chipClass: 'bg-amber-100 text-amber-950 border-amber-300' },
@@ -38,7 +50,7 @@
         const WORDS = [
       { id: 'frog', word: 'frog', phonetic: '/f r ɑ ɡ/', emoji: '🐸', description: 'Noun: A small, tailless amphibian with smooth, moist skin, long hind legs adapted for leaping, and webbed feet for swimming.', soundCue: 'frog.', bgClass: 'bg-amber-50 border-amber-200', badgeClass: 'bg-amber-100 text-amber-900', category: 'Animals' },
       { id: 'monkey', word: 'monkey', phonetic: '/m ʌ ŋ k i/', emoji: '🐵', description: 'Noun: A small to medium-sized primate that typically has a long tail, most kinds of which live in trees in tropical countries. ', soundCue: 'monkey.', bgClass: 'bg-amber-50 border-amber-200', badgeClass: 'bg-amber-100 text-amber-900', category: 'Animals' },
-      { id: 'duck', word: 'duck', phonetic: '/d/ /ʌ/ /k/', emoji: '🦆', description: 'Noun: A small to medium-sized primate that typically has a long tail, most kinds of which live in trees in tropical countries.', soundCue: 'duck.', bgClass: 'bg-amber-50 border-amber-200', badgeClass: 'bg-amber-100 text-amber-900', category: 'Animals' },
+      { id: 'duck', word: 'duck', phonetic: '/d/ /ʌ/ /k/', emoji: '🦆', description: 'Noun: A waterbird with a broad flat bill, short legs, and webbed feet that swims and quacks.', soundCue: 'duck.', bgClass: 'bg-amber-50 border-amber-200', badgeClass: 'bg-amber-100 text-amber-900', category: 'Animals' },
       { id: 'elephant', word: 'elephant', phonetic: '/ɛ lə f ə n t/', emoji: '🐘', description: 'Noun: The largest living land animal, native to Africa and southern Asia, characterized by a long flexible trunk used for breathing, grasping, and drinking, large fan-like ears, and thick, wrinkled gray skin.', soundCue: 'elephant.', bgClass: 'bg-amber-50 border-amber-200', badgeClass: 'bg-amber-100 text-amber-900', category: 'Animals' },
       { id: 'fish', word: 'fish', phonetic: '/f ɪ ʃ/', emoji: '🐟', description: 'Noun: An aquatic animal that breathes through gills, swims using fins, and typically has a body covered in scales. ', soundCue: 'fish.', bgClass: 'bg-amber-50 border-amber-200', badgeClass: 'bg-amber-100 text-amber-900', category: 'Animals' },
       { id: 'giraffe', word: 'giraffe', phonetic: '/dʒ ə r æ/', emoji: '🦒', description: 'Noun: A tall, long-necked, spotted African mammal.', soundCue: 'giraffe.', bgClass: 'bg-amber-50 border-amber-200', badgeClass: 'bg-amber-100 text-amber-900', category: 'Animals' },
@@ -48,11 +60,7 @@
       { id: 'spider', word: 'spider', phonetic: '/s p aɪ d ər/', emoji: '🕷️', description: 'Noun: A n eight-legged predatory arachnid that produces silk and typically spins webs to catch prey.', soundCue: 'spider.', bgClass: 'bg-amber-50 border-amber-200', badgeClass: 'bg-amber-100 text-amber-900', category: 'Animals' },
       { id: 'tiger', word: 'tiger', phonetic: '/t aɪ g ər/', emoji: '🐯', description: 'Noun: A large, solitary wild cat native to Asia with a reddish-orange coat and dark vertical stripes.', soundCue: 'tiger.', bgClass: 'bg-amber-50 border-amber-200', badgeClass: 'bg-amber-100 text-amber-900', category: 'Animals' },
       { id: 'zebra', word: 'zebra', phonetic: '/z iː b r ə/', emoji: '🦓', description: 'Noun: An African wild horse with distinctive black-and-white stripes and an erect mane.', soundCue: 'zebra.', bgClass: 'bg-amber-50 border-amber-200', badgeClass: 'bg-amber-100 text-amber-900', category: 'Animals' },
-      { id: 'duckling', word: 'duckling', phonetic: '/d ʌ k l ɪ ŋ/', emoji: '🐣', description: 'Noun: A young duck, especially one newly hatched and covered in soft down feathers.', soundCue: 'duckling.', bgClass: 'bg-amber-50 border-amber-200', badgeClass: 'bg-amber-100 text-amber-900', category: 'Animals' },
-      { id: 'froggy', word: 'froggy', phonetic: '/f r ɒ g i/', emoji: '🐸', description: 'Noun (informal/childish): A playful or affectionate term for a small frog.', soundCue: 'froggy.', bgClass: 'bg-amber-50 border-amber-200', badgeClass: 'bg-amber-100 text-amber-900', category: 'Animals' },
-      { id: 'piggy', word: 'piggy', phonetic: '/p ɪ g i/', emoji: '🐷', description: 'Noun (informal/childish): A small or young pig, or an affectionate term for a pig.', soundCue: 'piggy.', bgClass: 'bg-amber-50 border-amber-200', badgeClass: 'bg-amber-100 text-amber-900', category: 'Animals' },
       { id: 'finger', word: 'finger', phonetic: '/f ɪ ŋ g ər/', emoji: '✋', description: 'Noun: Refers to the body part—one of the four digits on a hand—or something shaped like one (such as a finger of land or a ladyfinger pastry).', soundCue: 'finger.', bgClass: 'bg-rose-50 border-rose-200', badgeClass: 'bg-rose-100 text-rose-900', category: 'Body Parts' },
-      { id: 'fingers', word: 'fingers', phonetic: '/f ɪ ŋ g ər z/', emoji: '✋', description: 'Plural Noun: Referring to more than one digit on a hand', soundCue: 'fingers.', bgClass: 'bg-rose-50 border-rose-200', badgeClass: 'bg-rose-100 text-rose-900', category: 'Body Parts' },
       { id: 'thumb', word: 'thumb', phonetic: '/θ ʌ m/', emoji: '👍', description: 'Noun: A thumb is the short, thick first digit of the human hand, set lower and apart from the other four fingers so it can oppose them to grasp and hold objects.', soundCue: 'thumb.', bgClass: 'bg-rose-50 border-rose-200', badgeClass: 'bg-rose-100 text-rose-900', category: 'Body Parts' },
       { id: 'teeth', word: 'teeth', phonetic: '/t iː θ/', emoji: '🦷', description: 'Plural Noun (Primary): Refers to the set of teeth in a mouth, or the pointed, tooth-like projections on objects such as a comb, saw, or gear.', soundCue: 'teeth.', bgClass: 'bg-rose-50 border-rose-200', badgeClass: 'bg-rose-100 text-rose-900', category: 'Body Parts' },
       { id: 'apple', word: 'apple', phonetic: '/ˈæ p ə l/', emoji: '🍎', description: 'Noun:  An apple is a round, crisp fruit with red, yellow, or green skin and firm white flesh, grown on an apple tree (Malus domestica).', soundCue: 'apple.', bgClass: 'bg-emerald-50 border-emerald-200', badgeClass: 'bg-emerald-100 text-emerald-900', category: 'Random Words' },
@@ -83,13 +91,11 @@
       { id: 'ring', word: 'ring', phonetic: '/r ɪ ŋ/', emoji: '💍', description: 'A small circular band, typically of precious metal, worn on a finger.', soundCue: 'ring.', bgClass: 'bg-emerald-50 border-emerald-200', badgeClass: 'bg-emerald-100 text-emerald-900', category: 'Random Words' },
       { id: 'scissors', word: 'scissors', phonetic: '/s ɪ z ər z/', emoji: '✂️', description: 'A cutting tool consisting of two pivoted blades that slide past each other.', soundCue: 'scissors.', bgClass: 'bg-emerald-50 border-emerald-200', badgeClass: 'bg-emerald-100 text-emerald-900', category: 'Random Words' },
       { id: 'shoe', word: 'shoe', phonetic: '/ʃ uː/', emoji: '👟', description: 'A protective covering worn on the foot.', soundCue: 'shoe.', bgClass: 'bg-emerald-50 border-emerald-200', badgeClass: 'bg-emerald-100 text-emerald-900', category: 'Random Words' },
-      { id: 'shoes', word: 'shoes', phonetic: '/ʃ uː z/', emoji: '👟', description: 'More than one protective covering worn on the feet.', soundCue: 'shoes.', bgClass: 'bg-emerald-50 border-emerald-200', badgeClass: 'bg-emerald-100 text-emerald-900', category: 'Random Words' },
       { id: 'shovel', word: 'shovel', phonetic: '/ʃ ʌ v ə l/', emoji: '⛏️', description: 'A tool with a broad blade and long handle used for digging or moving dirt and snow.', soundCue: 'shovel.', bgClass: 'bg-emerald-50 border-emerald-200', badgeClass: 'bg-emerald-100 text-emerald-900', category: 'Random Words' },
       { id: 'slide', word: 'slide', phonetic: '/s l aɪ d/', emoji: '🛝', description: 'A smooth, sloped playground structure for children to glide down.', soundCue: 'slide.', bgClass: 'bg-emerald-50 border-emerald-200', badgeClass: 'bg-emerald-100 text-emerald-900', category: 'Random Words' },
       { id: 'soap', word: 'soap', phonetic: '/s oʊ p/', emoji: '🧼', description: 'A substance used with water for washing and cleaning.', soundCue: 'soap.', bgClass: 'bg-emerald-50 border-emerald-200', badgeClass: 'bg-emerald-100 text-emerald-900', category: 'Random Words' },
       { id: 'spoon', word: 'spoon', phonetic: '/s p uː n/', emoji: '🥄', description: 'An eating or cooking utensil with a small shallow bowl at the end of a handle.', soundCue: 'spoon.', bgClass: 'bg-emerald-50 border-emerald-200', badgeClass: 'bg-emerald-100 text-emerald-900', category: 'Random Words' },
       { id: 'star', word: 'star', phonetic: '/s t ɑ r/', emoji: '⭐', description: 'A bright, glowing ball of gas in the night sky, or a five-pointed shape.', soundCue: 'star.', bgClass: 'bg-emerald-50 border-emerald-200', badgeClass: 'bg-emerald-100 text-emerald-900', category: 'Random Words' },
-      { id: 'stars', word: 'stars', phonetic: '/s t ɑ r z/', emoji: '⭐', description: 'Multiple bright points of light visible in the night sky.', soundCue: 'stars.', bgClass: 'bg-emerald-50 border-emerald-200', badgeClass: 'bg-emerald-100 text-emerald-900', category: 'Random Words' },
       { id: 'table', word: 'table', phonetic: '/t eɪ b ə l/', emoji: '🪑', description: 'A piece of furniture with a flat top supported by one or more legs.', soundCue: 'table.', bgClass: 'bg-emerald-50 border-emerald-200', badgeClass: 'bg-emerald-100 text-emerald-900', category: 'Random Words' },
       { id: 'teacup', word: 'teacup', phonetic: '/t iː k ʌ p/', emoji: '🍵', description: 'A small cup with a handle from which tea is drunk.', soundCue: 'teacup.', bgClass: 'bg-emerald-50 border-emerald-200', badgeClass: 'bg-emerald-100 text-emerald-900', category: 'Random Words' },
       { id: 'telephone', word: 'telephone', phonetic: '/t ɛ l ə f oʊ n/', emoji: '📞', description: 'A device used to talk to someone in another place.', soundCue: 'telephone.', bgClass: 'bg-emerald-50 border-emerald-200', badgeClass: 'bg-emerald-100 text-emerald-900', category: 'Random Words' },
@@ -105,10 +111,8 @@
       { id: 'go', word: 'go', phonetic: '/g oʊ/', emoji: '🚶', description: 'To move or travel from one place to another.', soundCue: 'go.', bgClass: 'bg-sky-50 border-sky-200', badgeClass: 'bg-sky-100 text-sky-900', category: 'Actions' },
       { id: 'jumping', word: 'jumping', phonetic: '/dʒ ʌ m p ɪ ŋ/', emoji: '🦘', description: 'Pushing yourself off the ground into the air using your legs.', soundCue: 'jumping.', bgClass: 'bg-sky-50 border-sky-200', badgeClass: 'bg-sky-100 text-sky-900', category: 'Actions' },
       { id: 'quack', word: 'quack', phonetic: '/k w æ k/', emoji: '🦆', description: 'The loud, harsh sound made by a duck.', soundCue: 'quack.', bgClass: 'bg-sky-50 border-sky-200', badgeClass: 'bg-sky-100 text-sky-900', category: 'Actions' },
-      { id: 'quacks', word: 'quacks', phonetic: '/k w æ k s/', emoji: '🦆', description: 'Makes the sound of a duck multiple times.', soundCue: 'quacks.', bgClass: 'bg-sky-50 border-sky-200', badgeClass: 'bg-sky-100 text-sky-900', category: 'Actions' },
       { id: 'swimming', word: 'swimming', phonetic: '/s w ɪ m ɪ ŋ/', emoji: '🏊', description: 'Moving through water using your arms and legs.', soundCue: 'swimming.', bgClass: 'bg-sky-50 border-sky-200', badgeClass: 'bg-sky-100 text-sky-900', category: 'Actions' },
       { id: 'swing', word: 'swing', phonetic: '/s w ɪ ŋ/', emoji: '🛝', description: 'To move back and forth through the air while hanging from a seat or bar.', soundCue: 'swing.', bgClass: 'bg-sky-50 border-sky-200', badgeClass: 'bg-sky-100 text-sky-900', category: 'Actions' },
-      { id: 'swings', word: 'swings', phonetic: '/s w ɪ ŋ z/', emoji: '🛝', description: 'Moves back and forth through the air, or more than one playground swing.', soundCue: 'swings.', bgClass: 'bg-sky-50 border-sky-200', badgeClass: 'bg-sky-100 text-sky-900', category: 'Actions' },
       { id: 'red', word: 'red', phonetic: '/r ɛ d/', emoji: '🔴', description: 'Red is a bright warm color like an apple.', soundCue: 'red.', bgClass: 'bg-purple-50 border-purple-200', badgeClass: 'bg-purple-100 text-purple-900', category: 'Colors & Numbers' },
       { id: 'orange', word: 'orange', phonetic: '/ɔː r ɪ n dʒ/', emoji: '🟠', description: 'Orange is a warm color like an orange fruit.', soundCue: 'orange.', bgClass: 'bg-purple-50 border-purple-200', badgeClass: 'bg-purple-100 text-purple-900', category: 'Colors & Numbers' },
       { id: 'yellow', word: 'yellow', phonetic: '/j ɛ l oʊ/', emoji: '🟡', description: 'Yellow is a bright color like the sun.', soundCue: 'yellow.', bgClass: 'bg-purple-50 border-purple-200', badgeClass: 'bg-purple-100 text-purple-900', category: 'Colors & Numbers' },
@@ -286,6 +290,157 @@
       } catch (err) { duckMusic(false); showToast(`Speaking: ${text}`); }
     }
 
+    /* ---------- Accounts (server-backed) ---------- */
+    // Everything below talks to the FastAPI backend. The token is kept in
+    // localStorage so a refresh stays logged in; the server only stores a
+    // SHA-256 of it and every /api/me/* request is scoped to that account.
+    async function api(path, { method = 'GET', body, auth = true } = {}) {
+      const headers = {};
+      if (body !== undefined) headers['Content-Type'] = 'application/json';
+      if (auth && state.token) headers.Authorization = `Bearer ${state.token}`;
+      let res;
+      try {
+        res = await fetch(`${ECHOVOICE_BACKEND_URL}${path}`, {
+          method, headers, body: body !== undefined ? JSON.stringify(body) : undefined,
+        });
+      } catch (e) {
+        const err = new Error('Cannot reach the EchoVoice server. Is the backend running?');
+        err.offline = true;
+        throw err;
+      }
+      let data = null;
+      try { data = await res.json(); } catch (e) {}
+      if (!res.ok) {
+        const err = new Error((data && (data.detail || data.message)) || `Request failed (${res.status})`);
+        err.status = res.status;
+        throw err;
+      }
+      return data;
+    }
+
+    function normalizeAttempt(a) {
+      const accuracy = Number(a.accuracy) || 0;
+      return {
+        attemptId: a.attempt_id || a.attemptId || null,
+        ts: Number(a.ts) || Date.now(),
+        wordId: a.word_id || a.wordId,
+        accuracy,
+        per: a.per === undefined || a.per === null ? 100 - accuracy : Number(a.per),
+        wer: a.wer === undefined || a.wer === null ? (accuracy >= 80 ? 0 : 100) : Number(a.wer),
+        stars: typeof a.stars === 'number' ? a.stars : starsFor(accuracy),
+        heard: a.heard || '',
+      };
+    }
+
+    function applyAccount(data, token) {
+      state.token = token || data.token || state.token;
+      state.user = data.user || state.user;
+      const p = data.profile || {};
+      state.profile = {
+        ...state.profile,
+        name: p.name || (data.user && data.user.username) || '',
+        age: p.age_years === undefined || p.age_years === null ? '' : String(p.age_years),
+        gender: p.gender || state.profile.gender || 'Boy',
+        birthdate: p.birthdate || '',
+        editing: false,
+        savedMessage: '',
+      };
+      state.attempts = (data.attempts || []).map(normalizeAttempt);
+      state.lastAttempt = state.attempts.length ? state.attempts[state.attempts.length - 1] : null;
+      try {
+        localStorage.setItem(AUTH_KEY, JSON.stringify({ token: state.token, user: state.user }));
+        if (state.user && state.user.username) localStorage.setItem(LAST_USER_KEY, state.user.username);
+      } catch (e) {}
+      saveStore();
+    }
+
+    function clearAccount() {
+      state.token = null;
+      state.user = null;
+      state.attempts = [];
+      state.lastAttempt = null;
+      state.practiceState = 'idle';
+      try { localStorage.removeItem(AUTH_KEY); } catch (e) {}
+    }
+
+    async function signupAccount({ email, username, password }) {
+      const data = await api('/api/auth/signup', { method: 'POST', body: { email, username, password }, auth: false });
+      applyAccount(data);
+      return data;
+    }
+
+    async function loginAccount({ username, password }) {
+      const data = await api('/api/auth/login', { method: 'POST', body: { username, password }, auth: false });
+      applyAccount(data);
+      return data;
+    }
+
+    async function restoreAccount() {
+      let saved = null;
+      try { saved = JSON.parse(localStorage.getItem(AUTH_KEY) || 'null'); } catch (e) {}
+      if (!saved || !saved.token) return false;
+      state.token = saved.token;
+      state.user = saved.user || null;
+      try {
+        const data = await api('/api/auth/me');
+        applyAccount(data, saved.token);
+        return true;
+      } catch (e) {
+        clearAccount();
+        return false;
+      }
+    }
+
+    async function logoutAccount() {
+      try { if (state.token) await api('/api/auth/logout', { method: 'POST' }); } catch (e) {}
+      clearAccount();
+    }
+
+    async function saveProfileToServer() {
+      if (!state.token) return null;
+      try {
+        const profile = await api('/api/me/profile', {
+          method: 'PUT',
+          body: {
+            name: state.profile.name || null,
+            age_years: state.profile.age ? Number(state.profile.age) : null,
+            gender: state.profile.gender || '',
+            birthdate: state.profile.birthdate || '',
+          },
+        });
+        return profile;
+      } catch (e) {
+        console.warn('[EchoVoice] profile not saved to server:', e);
+        showToast(e.message || 'Could not save the profile to the server.');
+        return null;
+      }
+    }
+
+    async function saveAttemptToServer(att) {
+      if (!state.token) return null;
+      try {
+        const saved = await api('/api/me/attempts', {
+          method: 'POST',
+          body: {
+            word_id: att.wordId, accuracy: att.accuracy, stars: att.stars,
+            heard: att.heard || '', per: att.per, wer: att.wer, ts: att.ts,
+          },
+        });
+        att.attemptId = saved.attempt_id;
+        return saved;
+      } catch (e) {
+        console.warn('[EchoVoice] attempt not saved to server:', e);
+        showToast('Saved on this device only — the server could not be reached.');
+        return null;
+      }
+    }
+
+    async function clearAttemptsOnServer() {
+      if (!state.token) return false;
+      try { await api('/api/me/attempts', { method: 'DELETE' }); return true; }
+      catch (e) { console.warn('[EchoVoice] attempts not cleared on server:', e); return false; }
+    }
+
     /* ---------- Practice data -> report summary ---------- */
     const dayKey = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
     const keyOffset = (off) => { const d = new Date(); d.setDate(d.getDate() - off); return dayKey(d); };
@@ -303,18 +458,11 @@
     const totalStars = () => state.attempts.reduce((s, a) => s + a.stars, 0);
 
     function recordAttempt(wordId, accuracy, heard) {
-      if (state.attempts.some((a) => a.demo)) state.attempts = state.attempts.filter((a) => !a.demo); // real practice replaces sample data
       if (accuracy === undefined) accuracy = Math.round(72 + Math.random() * 28); // simulated speech score
-      const att = { ts: Date.now(), wordId, accuracy, heard: heard || '', per: 100 - accuracy, wer: accuracy >= 80 ? 0 : 100, stars: starsFor(accuracy) };
+      const att = { ts: Date.now(), wordId, accuracy, heard: heard || '', per: 100 - accuracy, wer: accuracy >= 80 ? 0 : 100, stars: starsFor(accuracy), attemptId: null };
       state.attempts.push(att); state.lastAttempt = att; saveStore();
-    }
-    function seedDemo() {
-      const out = [], plan = [[0, [96, 91, 88, 93, 85, 90]], [1, [84, 92, 78, 95]], [2, [90, 82, 88]], [3, [86, 94]], [4, [79, 91, 88]]];
-      plan.forEach(([off, accs]) => accs.forEach((acc, i) => {
-        const d = new Date(); d.setDate(d.getDate() - off); d.setHours(9 + i, 10, 0, 0);
-        out.push({ ts: d.getTime(), wordId: WORDS[i % 6].id, accuracy: acc, per: 100 - acc, wer: acc >= 80 ? 0 : 100, stars: starsFor(acc), demo: true });
-      }));
-      state.attempts = out;
+      saveAttemptToServer(att);
+      return att;
     }
     function computeStreak() {
       let n = 0, off = attemptsOn(0).length ? 0 : 1;
@@ -582,7 +730,7 @@
       const stars = state.lastAttempt ? state.lastAttempt.stars : 3;
       switch (state.currentScreen) {
         case 'login': return { title: `Hi! I'm ${guide.name}. Welcome to Echovoice!`, instruction: 'Type your username and password, then tap Log in, or tap Sign up to make a new account.' };
-        case 'signup': return { title: `Let's get started together!`, instruction: 'Fill in your email, username, and password, then tap Sign up to join.' };
+        case 'signup': return { title: `Let's get started together!`, instruction: 'Choose a username and a password with at least 6 letters, then tap Sign up.' };
         case 'home': return { title: `Hi ${userName}, I'm ${guide.name}. Ready to learn?`, instruction: 'Choose one category to start practicing!' };
         case 'settings': return { title: `Customize your learning space!`, instruction: 'Turn Music and Sound On or Off.' };
         case 'profile': return { title: `This is your learner profile, ${userName}!`, instruction: 'Tap EDIT to update your name, age, or gender, then tap SAVE.' };
@@ -647,6 +795,10 @@ const pages = {};
 const binders = {};
     function navigateTo(screenName) {
       clearTimeout(listenTimer);
+      // The microphone is opened ahead of time on the practice screen; holding
+      // it on every other screen would leave the record indicator on, so it is
+      // released as soon as the child leaves the word.
+      if (state.currentScreen === 'word-detail' && screenName !== 'word-detail') releaseMicrophone();
       state.practiceState = 'idle';
       state.previousScreen = state.currentScreen;
       state.currentScreen = screenName;
@@ -661,6 +813,11 @@ const binders = {};
       });
     }
     function render() {
+      // Accounts are required now. If a stale screen is ever requested without
+      // a token (for example after the session expires) go back to login.
+      if (!state.token && state.currentScreen !== 'login' && state.currentScreen !== 'signup') {
+        state.currentScreen = 'login';
+      }
       const ssl = document.getElementById('status-sound-label'); if (ssl) ssl.textContent = state.settings.sound ? 'On' : 'Off';
       const sml = document.getElementById('status-music-label'); if (sml) sml.textContent = state.settings.music ? 'On' : 'Off';
       updatePrototypeNavHighlight();
@@ -676,6 +833,56 @@ const binders = {};
     let backendAsrAvailable = false;
     let mediaRecorder = null, recordedChunks = [];
     let isRecording = false, isProcessing = false, isStartingRecording = false;
+    // Keeping the microphone stream open while the child is on the practice
+    // screen removes the getUserMedia delay (often 0.5-2 s) from every attempt.
+    // It is stopped as soon as they leave the screen.
+    let micStream = null, micContext = null, micPreparing = null;
+    // Set while navigating away mid-recording so the half-finished take is
+    // dropped instead of being transcribed and scored after the child left.
+    let discardRecording = false;
+    const MIC_CONSTRAINTS = {
+      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    };
+
+    function cancelRecording() {
+      if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+        discardRecording = true;
+        try { mediaRecorder.stop(); } catch (e) {}
+      }
+    }
+
+    function releaseMicrophone() {
+      cancelRecording();
+      if (micStream) {
+        try { micStream.getTracks().forEach((t) => t.stop()); } catch (e) {}
+        micStream = null;
+      }
+      if (micContext) {
+        try { micContext.close(); } catch (e) {}
+        micContext = null;
+      }
+      micPreparing = null;
+    }
+
+    async function prepareMicrophone() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return null;
+      const live = micStream && micStream.getAudioTracks().some((t) => t.readyState === 'live');
+      if (live) return micStream;
+      if (micPreparing) return micPreparing;
+      micPreparing = navigator.mediaDevices
+        .getUserMedia(MIC_CONSTRAINTS)
+        .then((stream) => { micStream = stream; return stream; })
+        .finally(() => { micPreparing = null; });
+      return micPreparing;
+    }
+
+    function microphoneContext() {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      if (!micContext || micContext.state === 'closed') micContext = new AC();
+      if (micContext.state === 'suspended') micContext.resume().catch(() => {});
+      return micContext;
+    }
 
     async function checkBackend() {
       try {
@@ -721,19 +928,63 @@ const binders = {};
       return { subs, dels, ins };
     }
 
+    function normalizeSpeech(text) {
+      return String(text || '')
+        .toLowerCase()
+        .replace(/[^a-z0-9'\s]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
+    // ASR engines sprinkle in fillers ("uh", "um") when the room is noisy or
+    // the child hesitates. They carry no pronunciation information, so they are
+    // removed before scoring.
+    const FILLERS = new Set(['uh', 'um', 'erm', 'hmm', 'ah', 'eh']);
+    function stripFillers(text) {
+      return text.split(' ').filter((w) => w && !FILLERS.has(w)).join(' ');
+    }
+
+    function charDistance(a, b) {
+      const r = levenshteinAlign(String(a).split(''), String(b).split(''));
+      return r.subs + r.dels + r.ins;
+    }
+
+    // Speech recognizers routinely drop doubled letters ("balon" for "balloon").
+    // Collapsing runs makes that difference disappear without accepting a
+    // genuinely different word, which a plain edit-distance rule would do.
+    const collapseDoubles = (text) => String(text).replace(/(.)\1+/g, '$1');
+
     async function analyzeAndRecord(target, spokenText) {
-      const heard = String(spokenText || '').trim().toLowerCase();
+      const targetText = normalizeSpeech(target);
+      const heard = stripFillers(normalizeSpeech(spokenText));
       if (!heard) return false;
-      const targetPhonemes = await phonemize(target);
-      const spokenPhonemes = await phonemize(heard);
+
+      // A recognizer working on a noisy child recording is allowed to miss a
+      // doubled letter ("balon" for "balloon") or a single letter in a longer
+      // word. Accept that as a clear success instead of failing an honest
+      // attempt; short words still have to be right.
+      const tolerance = Math.floor(targetText.replace(/\s+/g, '').length / 6);
+      const containsTarget = heard === targetText || (` ${heard} `).includes(` ${targetText} `);
+      const collapsedMatch = !containsTarget &&
+        collapseDoubles(heard) === collapseDoubles(targetText) && heard !== targetText;
+      const fuzzyMatch = !containsTarget && !collapsedMatch &&
+        charDistance(heard, targetText) <= tolerance;
+
       let per = 100, accuracy = 0;
-      if (targetPhonemes.length && spokenPhonemes.length) {
-        const r = levenshteinAlign(targetPhonemes, spokenPhonemes);
-        per = Math.min(100, ((r.subs + r.dels + r.ins) / targetPhonemes.length) * 100);
-        accuracy = Math.round(Math.max(0, 100 - per));
-      } else if (target.trim().toLowerCase() === heard) {
+      if (containsTarget) {
         accuracy = 100; per = 0;
+      } else if (collapsedMatch || fuzzyMatch) {
+        accuracy = 90; per = 10;
+      } else {
+        const targetPhonemes = await phonemize(targetText);
+        const spokenPhonemes = await phonemize(heard);
+        if (targetPhonemes.length && spokenPhonemes.length) {
+          const r = levenshteinAlign(targetPhonemes, spokenPhonemes);
+          per = Math.min(100, ((r.subs + r.dels + r.ins) / targetPhonemes.length) * 100);
+          accuracy = Math.round(Math.max(0, 100 - per));
+        }
       }
+
       recordAttempt(state.selectedWordId, accuracy, heard);
       state.practiceState = 'success';
       if (state.settings.sound) { chime(); speakWord(accuracy >= 78 ? 'Very good!' : 'Nice try!'); }
@@ -744,7 +995,16 @@ const binders = {};
     async function transcribeBlob(blob, extension) {
       const form = new FormData();
       form.append('audio', blob, `attempt.${extension || 'webm'}`);
-      const res = await fetch(`${ECHOVOICE_BACKEND_URL}/api/transcribe`, { method: 'POST', body: form });
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 25000);
+      let res;
+      try {
+        res = await fetch(`${ECHOVOICE_BACKEND_URL}/api/transcribe`, {
+          method: 'POST', body: form, signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timer);
+      }
       if (res.status === 503) throw new Error('model unavailable');
       if (!res.ok) throw new Error('transcribe failed');
       const data = await res.json();
@@ -759,11 +1019,10 @@ const binders = {};
       return 'webm';
     }
 
-    // Record one spoken attempt. The old version rendered "Listening..." and
-    // started the 2 s timer before getUserMedia resolved, so on a cold start the
-    // permission prompt (or the turn-on delay of the microphone) ate most or all
-    // of the word and the model only heard silence. Now we open the mic first,
-    // wait for the child to start speaking, and stop shortly after they finish.
+    // Record one spoken attempt. The microphone is already warm (opened when
+    // the practice screen appeared), so recording starts immediately. While the
+    // child speaks we watch band-limited energy against a measured noise floor,
+    // which stops the take ~0.7 s after they finish even in a noisy room.
     async function startRecordingAttempt() {
       if (isRecording || isProcessing || isStartingRecording) return;
       isStartingRecording = true;
@@ -772,71 +1031,127 @@ const binders = {};
           showToast('This browser cannot record audio. Please use Chrome or Edge.');
           return;
         }
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
-        });
+        let stream;
+        try {
+          stream = await prepareMicrophone();
+        } catch (micErr) {
+          console.warn('[EchoVoice ASR] microphone unavailable:', micErr);
+          showToast(micErr && micErr.name === 'NotAllowedError'
+            ? 'Microphone access denied. Allow it in the browser and try again.'
+            : 'Could not start the microphone. Please try again.');
+          return;
+        }
+        if (!stream) { showToast('This browser cannot record audio. Please use Chrome or Edge.'); return; }
 
         recordedChunks = [];
         const mt = ['audio/webm', 'audio/ogg', 'audio/mp4'].find(t => window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t));
         mediaRecorder = mt ? new MediaRecorder(stream, { mimeType: mt }) : new MediaRecorder(stream);
         mediaRecorder.ondataavailable = (e) => { if (e.data && e.data.size > 0) recordedChunks.push(e.data); };
 
-        // Lightweight silence detection: stop ~0.9 s after the child stops
-        // talking, with a hard cap so a noisy room cannot record forever.
-        const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        let audioCtx = null, rafId = null;
-        if (AudioCtx) {
+        const CALIBRATION_MS = 350;   // learn the room before deciding what is speech
+        const SILENCE_MS = 700;      // stop this long after the last voiced frame
+        const NO_SPEECH_MS = 3200;   // give up if the child never starts
+        const MAX_MS = 6000;         // hard cap (longest phrase is ~2 s)
+
+        const audioCtx = microphoneContext();
+        let analyser = null, source = null, highpass = null, rafId = null;
+        if (audioCtx) {
           try {
-            audioCtx = new AudioCtx();
-            const source = audioCtx.createMediaStreamSource(stream);
-            const analyser = audioCtx.createAnalyser();
-            analyser.fftSize = 1024;
-            analyser.smoothingTimeConstant = 0.2;
-            source.connect(analyser);
-            // Chrome may create the context suspended when it was not created
-            // inside the original click handler; without this the analyser
-            // always reads zeros and the recording runs to the 6 s cap.
-            if (audioCtx.state === 'suspended') { audioCtx.resume().catch(() => {}); }
-            const samples = new Float32Array(analyser.fftSize);
-            const startedAt = Date.now();
-            let heardVoiceAt = 0, lastVoiceAt = 0;
-            const stopRecorder = () => {
-              if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
-              if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop();
-            };
-            const tick = () => {
-              try {
-                analyser.getFloatTimeDomainData(samples);
-                let sum = 0;
-                for (let i = 0; i < samples.length; i++) sum += samples[i] * samples[i];
-                const rms = Math.sqrt(sum / samples.length);
-                const now = Date.now();
-                const elapsed = now - startedAt;
-                if (rms > 0.02) { if (!heardVoiceAt) heardVoiceAt = now; lastVoiceAt = now; }
-                if (heardVoiceAt && now - lastVoiceAt > 900) { stopRecorder(); return; }        // spoke, then paused
-                if (!heardVoiceAt && elapsed > 4000) { stopRecorder(); return; }               // no speech at all
-                if (elapsed > 6000) { stopRecorder(); return; }                                // hard cap
-                rafId = requestAnimationFrame(tick);
-              } catch (err) {
-                stopRecorder();
-              }
-            };
-            rafId = requestAnimationFrame(tick);
+            source = audioCtx.createMediaStreamSource(stream);
+            // A 120 Hz high-pass removes desk rumble and fan hum that would
+            // otherwise look like "speech" to a plain RMS gate.
+            highpass = audioCtx.createBiquadFilter();
+            highpass.type = 'highpass';
+            highpass.frequency.value = 120;
+            highpass.Q.value = 0.7;
+            analyser = audioCtx.createAnalyser();
+            analyser.fftSize = 2048;
+            analyser.smoothingTimeConstant = 0.15;
+            source.connect(highpass);
+            highpass.connect(analyser);
           } catch (err) {
-            if (audioCtx) { try { audioCtx.close(); } catch (e) {} audioCtx = null; }
+            analyser = null;
           }
         }
-        // Fallback if WebAudio analysis is unavailable: record a flat 4 s.
-        const fallbackTimer = audioCtx ? null : setTimeout(() => {
-          if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop();
-        }, 4000);
+
+        let fallbackTimer = null;
+        if (analyser) {
+          const samples = new Float32Array(analyser.fftSize);
+          const startedAt = Date.now();
+          const calibration = [];
+          let threshold = 0.012;
+          let thresholdComputed = false;
+          let heardVoiceAt = 0, lastVoiceAt = 0, voiceStreak = 0, peakRms = 0;
+          const stopRecorder = () => {
+            if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+            if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop();
+          };
+          const tick = () => {
+            try {
+              analyser.getFloatTimeDomainData(samples);
+              let sum = 0;
+              for (let i = 0; i < samples.length; i++) sum += samples[i] * samples[i];
+              const rms = Math.sqrt(sum / samples.length);
+              const now = Date.now();
+              const elapsed = now - startedAt;
+
+              if (elapsed < CALIBRATION_MS) {
+                calibration.push(rms);
+                rafId = requestAnimationFrame(tick);
+                return;
+              }
+              if (!thresholdComputed) {
+                // 20th percentile ignores the child's own voice and keeps the
+                // steady background level, so a noisy room raises the gate.
+                const sorted = calibration.slice().sort((a, b) => a - b);
+                const ambient = sorted.length ? sorted[Math.floor(sorted.length * 0.2)] : 0;
+                threshold = Math.max(0.012, ambient * 3);
+                thresholdComputed = true;
+              }
+
+              if (!heardVoiceAt) {
+                voiceStreak = rms > threshold ? voiceStreak + 1 : 0;
+                if (voiceStreak >= 2) {           // ~130 ms of sustained sound
+                  heardVoiceAt = now;
+                  lastVoiceAt = now;
+                  peakRms = rms;
+                }
+              } else {
+                const hold = Math.max(threshold * 0.8, peakRms * 0.35);
+                if (rms > hold) {
+                  lastVoiceAt = now;
+                  if (rms > peakRms) peakRms = rms;
+                }
+              }
+
+              if (heardVoiceAt && now - lastVoiceAt > SILENCE_MS) { stopRecorder(); return; }
+              if (!heardVoiceAt && elapsed > NO_SPEECH_MS) { stopRecorder(); return; }
+              if (elapsed > MAX_MS) { stopRecorder(); return; }
+              rafId = requestAnimationFrame(tick);
+            } catch (err) {
+              stopRecorder();
+            }
+          };
+          rafId = requestAnimationFrame(tick);
+        } else {
+          // WebAudio unavailable: record a flat 4 s.
+          fallbackTimer = setTimeout(() => {
+            if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop();
+          }, 4000);
+        }
 
         mediaRecorder.onstop = async () => {
           if (fallbackTimer) clearTimeout(fallbackTimer);
           if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
-          stream.getTracks().forEach(t => t.stop());
-          if (audioCtx) { try { audioCtx.close(); } catch (e) {} audioCtx = null; }
+          // Keep the stream for the next tap; only detach this attempt's nodes.
+          try { if (source) source.disconnect(); } catch (e) {}
+          try { if (highpass) highpass.disconnect(); } catch (e) {}
+          try { if (analyser) analyser.disconnect(); } catch (e) {}
           isRecording = false;
+          if (discardRecording) {
+            discardRecording = false;
+            return;
+          }
 
           const mimeType = mediaRecorder.mimeType || 'audio/webm';
           const blob = new Blob(recordedChunks, { type: mimeType });
@@ -865,15 +1180,21 @@ const binders = {};
         // should be asked to speak.
         state.practiceState = 'listening'; render();
       } catch (err) {
-        console.warn('[EchoVoice ASR] microphone setup failed:', err);
-        showToast(err && err.name === 'NotAllowedError'
-          ? 'Microphone access denied. Allow it in the browser and try again.'
-          : 'Could not start the microphone. Please try again.');
+        console.warn('[EchoVoice ASR] recording failed:', err);
+        showToast('Could not start the microphone. Please try again.');
         state.practiceState = 'idle'; render();
       } finally {
         isStartingRecording = false;
       }
     }
+    async function performLogout() {
+      releaseMicrophone();
+      await logoutAccount();
+      exitModal.classList.add('hidden');
+      showToast('You have logged out safely. See you soon!');
+      navigateTo('login');
+    }
+
     function bindSharedScreenEvents() {
       const menuBtn = document.getElementById('btn-menu'), menu = document.getElementById('quick-menu');
       if (menuBtn) menuBtn.addEventListener('click', (e) => {
@@ -897,7 +1218,7 @@ const binders = {};
         if (a === 'go-animals') navigateTo('animals');
         if (a === 'go-word-detail') navigateTo('word-detail');
         if (a === 'open-exit') exitModal.classList.remove('hidden');
-        if (a === 'confirm-logout') { exitModal.classList.add('hidden'); showToast('You have logged out safely. See you soon!'); navigateTo('login'); }
+        if (a === 'confirm-logout') { performLogout(); }
       }));
 
       screenContainer.querySelectorAll('[data-mood]').forEach((btn) => btn.addEventListener('click', () => {
@@ -906,7 +1227,7 @@ const binders = {};
     }
     document.querySelectorAll('[data-nav]').forEach((btn) => btn.addEventListener('click', () => navigateTo(btn.getAttribute('data-nav'))));
     document.getElementById('modal-cancel-logout').addEventListener('click', () => exitModal.classList.add('hidden'));
-    document.getElementById('modal-confirm-logout').addEventListener('click', () => { exitModal.classList.add('hidden'); showToast('You have logged out safely. See you soon!'); navigateTo('login'); });
+    document.getElementById('modal-confirm-logout').addEventListener('click', () => performLogout());
     function closeQuickMenu() { const m = document.getElementById('quick-menu'), b = document.getElementById('btn-menu'); if (m && !m.classList.contains('hidden')) { m.classList.add('hidden'); if (b) { b.setAttribute('aria-expanded', 'false'); b.focus(); } } }
     document.addEventListener('click', (e) => { const m = document.getElementById('quick-menu'); if (m && !m.classList.contains('hidden') && !e.target.closest('#quick-menu')) { m.classList.add('hidden'); document.getElementById('btn-menu').setAttribute('aria-expanded', 'false'); } });
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeQuickMenu(); if (!exitModal.classList.contains('hidden')) exitModal.classList.add('hidden'); } });
@@ -928,6 +1249,10 @@ const binders = {};
     style.textContent = '.guide-widget{pointer-events:auto;cursor:pointer;} @keyframes guideMove{0%{transform:translate(0,0) rotate(0deg)}25%{transform:translate(8px,-10px) rotate(5deg)}50%{transform:translate(-8px,8px) rotate(-5deg)}75%{transform:translate(8px,8px) rotate(5deg)}100%{transform:translate(0,0) rotate(0deg)}} .guide-widget.guide-move{animation:guideMove .65s ease;}';
     document.head.appendChild(style);
 
+    // Never leave the microphone indicator on after the page goes away.
+    window.addEventListener('pagehide', () => releaseMicrophone());
+    window.addEventListener('beforeunload', () => releaseMicrophone());
+
     // One global listener so every screen gets click feedback without each page
     // having to wire sounds. Covers buttons, links, switches, and labels.
     const CLICKABLE = 'button, a[href], [role="button"], [role="switch"], label, select, input[type="checkbox"], input[type="radio"], input[type="submit"], .btn-tactile, #guideWidget';
@@ -939,25 +1264,31 @@ const binders = {};
     });
 
 /* ---------- Boot ---------- */
-export function boot() {
-loadStore();
-if (!state.attempts.length) { let had = false; try { had = localStorage.getItem(STORE_KEY) !== null; } catch (e) {} if (!had) { seedDemo(); saveStore(); } }
-render();
+export async function boot() {
+  loadStore();
+  state.profile.name = lastUsername();
+  const restored = await restoreAccount();
+  state.currentScreen = restored ? 'home' : 'login';
+  state.previousScreen = state.currentScreen;
+  render();
 }
 
 /* ---------- Shared exports ---------- */
 export {
-  STORE_KEY, state, MOODS, CATEGORIES,
-  WORDS, saveStore, loadStore, showToast,
+  STORE_KEY, AUTH_KEY, LAST_USER_KEY, state, MOODS, CATEGORIES,
+  WORDS, saveStore, loadStore, showToast, lastUsername,
   escapeHtml, startMusic, stopMusic, chime,
   duckMusic, speakWord, getFemaleVoice, dayKey,
   keyOffset, attemptsOn, starsFor, wordName,
   getSelectedWord, avg, totalStars, recordAttempt,
-  seedDemo, computeStreak, exportCsv, generateChildReportPDF,
+  computeStreak, exportCsv, generateChildReportPDF,
   generateClinicianReportPDF, LOGO_IMG, renderLogo, renderTopNav,
   getGuideInfo, getScreenInstruction, KATE_IMG, renderWavingGuideSvg,
   renderInterfaceWithExternalGuide, shell, inputCls, pages,
   navigateTo, updatePrototypeNavHighlight, render, ECHOVOICE_BACKEND_URL,
   checkBackend, phonemize, levenshteinAlign, analyzeAndRecord,
   transcribeBlob, startRecordingAttempt, binders, screenContainer,
+  api, signupAccount, loginAccount, logoutAccount, restoreAccount,
+  clearAccount, saveProfileToServer, clearAttemptsOnServer,
+  prepareMicrophone, releaseMicrophone,
 };

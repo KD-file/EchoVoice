@@ -10,9 +10,11 @@ Browser (index.html)  --MediaRecorder audio-->  POST /api/transcribe  -->  HuBER
 ```
 
 Everything downstream of the transcript — WER, PER, phoneme alignment,
-history, the PDF report — still runs client-side in `index.html`, exactly as
-before. This backend's only job is turning audio into text with the
-child-speech model instead of a generic browser ASR.
+history, the PDF report — runs client-side in `index.html`, exactly as
+before. The backend turns audio into text with the child-speech model
+instead of a generic browser ASR, and owns accounts and saved progress, so
+a child's attempts follow the login rather than the browser (see
+[Accounts and saved progress](#6-accounts-and-saved-progress)).
 
 ## 1. Get the fine-tuned checkpoint out of the notebook
 
@@ -108,11 +110,48 @@ frontend is served from a different origin than the backend, make sure
 - Put this behind HTTPS (e.g. via a reverse proxy like nginx/Caddy, or a
   managed host) before using it outside `localhost`, since the manuscript's
   data-handling requirements call for TLS in transit.
-- The service is stateless — no audio or transcripts are persisted server
-  side. All session history stays in the browser's `localStorage`, as in the
-  original app.
+- Audio uploads are analysed in memory and never written to disk. What *is*
+  stored is the SQLite database at `ECHOVOICE_DB_PATH`
+  (`Source_Code/backend/echovoice.db` by default): accounts, login sessions,
+  learner profiles and practice attempts. Back that file up with the rest of
+  the project; deleting it removes every account.
+
+## 6. Accounts and saved progress
+
+The frontend cannot be used without an account. Signing up stores a salted
+PBKDF2-SHA256 password hash in `app_user` and returns a random bearer token;
+only its SHA-256 is kept in `auth_session`, with a 30-day expiry. Every
+`/api/me/*` request is scoped to the token's user, so two children on one
+computer see only their own profile and attempts.
+
+| Table | Holds |
+|---|---|
+| `app_user` | `user_id`, unique username/email, password hash |
+| `auth_session` | token hash, user, expiry |
+| `user_profile` | display name, age, gender, birthdate |
+| `user_attempt` | word, accuracy, stars, transcript, PER/WER, timestamp |
 
 ## API reference
+
+### `POST /api/auth/signup`
+`{ "email", "username", "password" }` → `201` with a bearer token, the
+account, its profile and attempts. Duplicate usernames/emails return `409`,
+invalid input `400`.
+
+### `POST /api/auth/login`
+`{ "username", "password" }` → `200` with a fresh bearer token. Wrong
+credentials return `401`.
+
+### `POST /api/auth/logout`
+Revokes the token in the `Authorization: Bearer <token>` header.
+
+### `GET /api/auth/me`
+Returns the account, profile and attempts for the token.
+
+### `PUT /api/me/profile` · `GET/POST/DELETE /api/me/attempts`
+Update the learner profile, list attempts, append one attempt
+(`{ word_id, accuracy, stars, heard, per?, wer?, ts? }`) or clear them.
+All require a valid bearer token.
 
 ### `GET /api/health`
 Returns service status, inference device, which model is loaded, and whether

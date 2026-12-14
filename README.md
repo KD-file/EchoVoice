@@ -87,10 +87,9 @@ PDF report.
 
 ### Run the frontend only (no backend)
 
-While the ASR backend is still being completed, you can preview and work on the
-UI without it. Everything that runs in the browser still works: word bank,
-category/word selection, TTS ("listen" buttons), Random Word and Custom Word
-modes, plus History and PDF report generation from `localStorage`.
+Accounts, word practice and reports all need the backend, so without it the app
+stays on the login screen (the server check fails and shows an error). This
+mode is only useful for tweaking the login/signup markup and Tailwind styling.
 
 ```powershell
 python Build_Config_Scripts/serve_frontend.py 5500 --directory Source_Code/frontend
@@ -104,11 +103,34 @@ headers, so a normal reload always picks up edited JS files.
 
 | Endpoint | Description |
 |---|---|
-| `GET /api/health` | Service + model status (`device`, `model_source`, `fine_tuned`) |
+| `GET /api/health` | Service + model status (`device`, `model_source`, `fine_tuned`, `engine`) |
 | `POST /api/transcribe` | Multipart `audio` upload → `{ "transcript", "model_source", "fine_tuned" }` |
+| `POST /api/auth/signup` | Create an account (`{ email, username, password }`) → bearer token + profile + attempts |
+| `POST /api/auth/login` | Log in with username + password → bearer token + profile + attempts |
+| `POST /api/auth/logout` | Revoke the current bearer token |
+| `GET /api/auth/me` | Current account, profile and practice attempts |
+| `PUT /api/me/profile` | Update the logged-in learner profile |
+| `GET /api/me/attempts` | List this account's practice attempts |
+| `POST /api/me/attempts` | Save one practice attempt |
+| `DELETE /api/me/attempts` | Clear this account's practice attempts |
 | `POST /api/profile` | Create/update a child profile (`{ name, age_years?, session_date?, child_id? }`), records a session |
 | `GET /api/profile` | Latest saved child profile + latest session |
 | `GET /api/profiles` | List all saved child profiles |
+
+## Accounts
+
+Practice data belongs to an account, so two children can share one computer
+without sharing progress.
+
+- Sign up with an email, username and password (6+ characters), then log in.
+  The browser remembers a random bearer token (30-day expiry), so a refresh
+  stays logged in; **Exit → Log out** revokes it.
+- Passwords are stored as salted PBKDF2-SHA256 hashes (210k iterations).
+  The database only holds a SHA-256 of each login token.
+- Profiles and attempts live in SQLite (`app_user`, `auth_session`,
+  `user_profile`, `user_attempt`) under `ECHOVOICE_DB_PATH`, not in the
+  browser, so the same account works from any browser that can reach the
+  backend.
 
 ## Star scoring
 

@@ -65,15 +65,16 @@ Concretely:
   decode → inference → decode pipeline in isolation.
 - **ERD (`06_erd.md`)** documents the data model implied by the app's
   attempt records — normalized into `CHILD`, `SESSION`, `WORD`, `ATTEMPT`,
-  `PHONEME_ALIGNMENT`, `ASR_MODEL`, and `ASSESSMENT_REPORT` entities — which
-  is the schema a future multi-device or clinician-dashboard version (with a
-  real database instead of `localStorage`) would implement.
+  `PHONEME_ALIGNMENT`, `ASR_MODEL`, and `ASSESSMENT_REPORT` entities — i.e.
+  the target model for a full clinician dashboard. The shipped app stores the
+  same information in SQLite through a smaller set of tables (`app_user`,
+  `auth_session`, `user_profile`, `user_attempt`), created by
+  `Source_Code/backend/app.py`.
 - **Data Dictionary (`07_data_dictionary.md`)** grounds the ERD in reality:
   it gives the exact field names/types both for the *logical* entities and
-  for the app's *actual* current storage (the `WORD_BANK` object and the
-  `echovoice_history` `localStorage` array), plus the `/api/health` and
-  `/api/transcribe` request/response payloads exchanged with the backend —
-  so nothing in the ERD is left unmapped to real code.
+  for the app's storage, plus the `/api/health`, `/api/transcribe` and
+  `/api/auth/*` request/response payloads exchanged with the backend — so
+  nothing in the ERD is left unmapped to real code.
 
 ## Scope note
 
@@ -82,6 +83,10 @@ word → records an attempt → gets scored → session is reported), not the
 offline **model training pipeline** (`hubert_percept_final.py`), which is a
 separate batch process that produces the `D3` model-weights data store
 consumed by DFD Level 2, process 2.5.
+
+The diagrams follow the manuscript's design. The shipped app adds login: the
+`D3` "attempt history" store is now the signed-in account's attempts in
+SQLite (`user_attempt`) rather than browser `localStorage`.
 
 ## Rendering
 

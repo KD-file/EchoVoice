@@ -22,17 +22,23 @@ See README.md for full setup instructions, including how to export the
 fine-tuned checkpoint from the Colab training notebook.
 """
 
+import hashlib
+import hmac
 import io
 import json
 import logging
 import os
 import re
+import secrets
 import sqlite3
 import tempfile
+import threading
+import time as _time
 import uuid
+from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
@@ -223,13 +229,15 @@ DB_PATH = os.environ.get(
 def _get_db_conn():
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
+    # Per-connection setting: the child/session tables use foreign keys and the
+    # account tables cascade deletes, so this has to be on for every connection.
+    conn.execute("PRAGMA foreign_keys = ON")
     return conn
 
 
 def _init_db():
-    """Create profile/session tables (subset of Data_Schema/schema.sql)."""
+    """Create the tables the app needs (profile/session + accounts/attempts)."""
     with _get_db_conn() as conn:
-        conn.execute("PRAGMA foreign_keys = ON")
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS child (
@@ -251,6 +259,65 @@ def _init_db():
         )
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_session_child ON session(child_id)"
+        )
+        # --- Accounts -------------------------------------------------------
+        # Usernames/emails compare case-insensitively (COLLATE NOCASE), so
+        # "Leo" and "leo" cannot both register.
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS app_user (
+                user_id       TEXT PRIMARY KEY,
+                username      TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                email         TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                password_hash TEXT NOT NULL,
+                created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+            )
+            """
+        )
+        # Only a SHA-256 of the bearer token is stored, so a copy of the
+        # database cannot be replayed as a login.
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS auth_session (
+                token_hash TEXT PRIMARY KEY,
+                user_id    TEXT NOT NULL REFERENCES app_user(user_id) ON DELETE CASCADE,
+                created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                expires_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_auth_session_user ON auth_session(user_id)"
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS user_profile (
+                user_id    TEXT PRIMARY KEY REFERENCES app_user(user_id) ON DELETE CASCADE,
+                name       TEXT DEFAULT '',
+                age_years  INTEGER,
+                gender     TEXT DEFAULT '',
+                birthdate  TEXT DEFAULT '',
+                updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS user_attempt (
+                attempt_id TEXT PRIMARY KEY,
+                user_id    TEXT NOT NULL REFERENCES app_user(user_id) ON DELETE CASCADE,
+                word_id    TEXT NOT NULL,
+                accuracy   REAL NOT NULL CHECK (accuracy BETWEEN 0 AND 100),
+                stars      INTEGER NOT NULL CHECK (stars BETWEEN 0 AND 3),
+                heard      TEXT NOT NULL DEFAULT '',
+                per        REAL NOT NULL DEFAULT 0,
+                wer        REAL NOT NULL DEFAULT 0,
+                ts_ms      INTEGER NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_user_attempt_user ON user_attempt(user_id, ts_ms)"
         )
 
 
@@ -391,6 +458,52 @@ USING_FINE_TUNED = getattr(ASR_ENGINE, "fine_tuned", False)
 MODEL_AVAILABLE = ASR_ENGINE is not None
 ASR_ENGINE_KIND = getattr(ASR_ENGINE, "kind", "disabled")
 
+
+def _warm_up_asr():
+    """Pay one-time costs before the child's first attempt.
+
+    Two things are slow only on the first call: Windows may scan the ffmpeg
+    executable before allowing it to run (a browser upload is webm/opus, so the
+    first real attempt otherwise waits for that scan), and the NumPy/OpenBLAS
+    kernel needs a first pass to allocate its thread pool. Warming both in the
+    background keeps the first attempt as fast as the rest.
+    """
+    if not ASR_ENABLED:
+        return
+    try:
+        import shutil
+        import subprocess
+
+        exe = shutil.which("ffmpeg")
+        if exe:
+            subprocess.run(
+                [
+                    exe,
+                    "-v", "error",
+                    "-f", "lavfi",
+                    "-i", "anullsrc=r=16000:cl=mono",
+                    "-t", "0.2",
+                    "-f", "wav",
+                    "pipe:1",
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=20,
+            )
+    except Exception:
+        pass
+    if MODEL_AVAILABLE:
+        try:
+            import numpy as _np
+
+            ASR_ENGINE.transcribe(_np.zeros(TARGET_SAMPLE_RATE // 4, dtype=_np.float32))
+            logger.info("ASR warm-up complete")
+        except Exception:
+            pass
+
+
+threading.Thread(target=_warm_up_asr, name="asr-warmup", daemon=True).start()
+
 app = FastAPI(title="EchoVoice ASR Backend", version="1.0.0")
 
 app.add_middleware(
@@ -445,6 +558,202 @@ class ProfileResponse(BaseModel):
     age_years: Optional[int] = None
     session_id: Optional[str] = None
     session_date: Optional[str] = None
+
+
+# --------------------------------------------------------------------------
+# Accounts
+# --------------------------------------------------------------------------
+# EchoVoice used to accept any username with any password and keep everything in
+# localStorage, so it could not tell two children apart. These models back real
+# accounts: passwords are stored as PBKDF2-SHA256 hashes and each device holds a
+# random bearer token whose SHA-256 is the only thing in the database.
+
+
+class SignupRequest(BaseModel):
+    email: str
+    username: str
+    password: str
+
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+
+class AuthUser(BaseModel):
+    user_id: str
+    username: str
+    email: str
+
+
+class AttemptIn(BaseModel):
+    word_id: str = Field(min_length=1, max_length=100)
+    accuracy: float = Field(ge=0, le=100)
+    stars: int = Field(ge=0, le=3)
+    heard: str = Field(default="", max_length=500)
+    per: Optional[float] = Field(None, ge=0)
+    wer: Optional[float] = Field(None, ge=0)
+    ts: Optional[int] = None
+
+
+class AttemptOut(BaseModel):
+    attempt_id: str
+    word_id: str
+    accuracy: float
+    stars: int
+    heard: str
+    per: float
+    wer: float
+    ts: int
+
+
+class ProfileData(BaseModel):
+    name: str = ""
+    age_years: Optional[int] = None
+    gender: str = ""
+    birthdate: str = ""
+
+
+class ProfileUpdate(BaseModel):
+    name: Optional[str] = None
+    age_years: Optional[int] = Field(None, ge=0, le=120)
+    gender: Optional[str] = None
+    birthdate: Optional[str] = None
+
+
+class AuthResponse(BaseModel):
+    token: str
+    user: AuthUser
+    profile: ProfileData
+    attempts: List[AttemptOut]
+
+
+PBKDF2_ITERATIONS = 210_000
+AUTH_TOKEN_TTL = timedelta(days=30)
+_USERNAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._-]{2,31}$")
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def _hash_password(password: str, salt: Optional[bytes] = None) -> str:
+    salt = salt or secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac(
+        "sha256", password.encode("utf-8"), salt, PBKDF2_ITERATIONS
+    )
+    return f"pbkdf2_sha256${PBKDF2_ITERATIONS}${salt.hex()}${digest.hex()}"
+
+
+def _verify_password(password: str, stored: str) -> bool:
+    try:
+        scheme, iterations, salt_hex, hash_hex = stored.split("$")
+        if scheme != "pbkdf2_sha256":
+            return False
+        digest = hashlib.pbkdf2_hmac(
+            "sha256", password.encode("utf-8"), bytes.fromhex(salt_hex), int(iterations)
+        )
+        return hmac.compare_digest(digest.hex(), hash_hex)
+    except Exception:
+        return False
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _issue_token(conn: sqlite3.Connection, user_id: str) -> str:
+    token = secrets.token_urlsafe(32)
+    expires = (datetime.now(timezone.utc) + AUTH_TOKEN_TTL).isoformat()
+    conn.execute(
+        "INSERT INTO auth_session (token_hash, user_id, expires_at) VALUES (?, ?, ?)",
+        (_token_hash(token), user_id, expires),
+    )
+    return token
+
+
+def _require_user(authorization: Optional[str] = Header(None)) -> sqlite3.Row:
+    """Resolve the bearer token to a user row, or raise 401."""
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(status_code=401, detail="Please log in to continue.")
+    token = authorization.split(" ", 1)[1].strip()
+    if not token:
+        raise HTTPException(status_code=401, detail="Please log in to continue.")
+    conn = _get_db_conn()
+    try:
+        row = conn.execute(
+            """
+            SELECT u.user_id, u.username, u.email, s.expires_at
+              FROM auth_session s
+              JOIN app_user u ON u.user_id = s.user_id
+             WHERE s.token_hash = ?
+            """,
+            (_token_hash(token),),
+        ).fetchone()
+        if row is None:
+            raise HTTPException(status_code=401, detail="Your session expired. Please log in again.")
+        if row["expires_at"] <= datetime.now(timezone.utc).isoformat():
+            with conn:
+                conn.execute("DELETE FROM auth_session WHERE token_hash = ?", (_token_hash(token),))
+            raise HTTPException(status_code=401, detail="Your session expired. Please log in again.")
+        return row
+    finally:
+        conn.close()
+
+
+def _profile_for(conn: sqlite3.Connection, user_id: str) -> ProfileData:
+    row = conn.execute(
+        "SELECT name, age_years, gender, birthdate FROM user_profile WHERE user_id = ?",
+        (user_id,),
+    ).fetchone()
+    if row is None:
+        return ProfileData()
+    return ProfileData(
+        name=row["name"] or "",
+        age_years=row["age_years"],
+        gender=row["gender"] or "",
+        birthdate=row["birthdate"] or "",
+    )
+
+
+def _attempts_for(conn: sqlite3.Connection, user_id: str) -> List[AttemptOut]:
+    rows = conn.execute(
+        """
+        SELECT attempt_id, word_id, accuracy, stars, heard, per, wer, ts_ms
+          FROM user_attempt
+         WHERE user_id = ?
+         ORDER BY ts_ms ASC, rowid ASC
+        """,
+        (user_id,),
+    ).fetchall()
+    return [
+        AttemptOut(
+            attempt_id=r["attempt_id"],
+            word_id=r["word_id"],
+            accuracy=float(r["accuracy"]),
+            stars=int(r["stars"]),
+            heard=r["heard"] or "",
+            per=float(r["per"] or 0),
+            wer=float(r["wer"] or 0),
+            ts=int(r["ts_ms"]),
+        )
+        for r in rows
+    ]
+
+
+def _auth_payload(
+    conn: sqlite3.Connection, user_id: str, token: str = ""
+) -> AuthResponse:
+    user = conn.execute(
+        "SELECT user_id, username, email FROM app_user WHERE user_id = ?", (user_id,)
+    ).fetchone()
+    if user is None:
+        raise HTTPException(status_code=404, detail="Account not found.")
+    return AuthResponse(
+        token=token,
+        user=AuthUser(
+            user_id=user["user_id"], username=user["username"], email=user["email"]
+        ),
+        profile=_profile_for(conn, user_id),
+        attempts=_attempts_for(conn, user_id),
+    )
 
 
 def _decode_with_ffmpeg(raw_bytes: bytes) -> "np.ndarray":
@@ -532,6 +841,43 @@ def _decode_audio(raw_bytes: bytes):
     return waveform.astype(np.float32)
 
 
+def _trim_silence(waveform: "np.ndarray") -> "np.ndarray":
+    """Drop leading/trailing silence so inference only sees the spoken word.
+
+    Browser recordings contain the 300 ms microphone spin-up, the child's
+    thinking pause, and the trailing silence before the stop gate fires. All of
+    that costs encoder time without adding a phoneme, and quiet noise-only
+    regions can also pull the CTC decoder toward the blank token. A 20 ms
+    energy gate with 120 ms padding keeps the whole word intact while cutting
+    the rest.
+    """
+    frame = 320  # 20 ms at 16 kHz
+    if waveform.size < frame * 4:
+        return waveform
+
+    usable = (waveform.size // frame) * frame
+    frames = waveform[:usable].reshape(-1, frame)
+    rms = np.sqrt(np.mean(frames * frames, axis=1) + 1e-12)
+
+    peak = float(np.max(np.abs(waveform)))
+    noise = float(np.percentile(rms, 20))
+    threshold = max(noise * 3.0, peak * 0.05, 0.005)
+    voiced = np.flatnonzero(rms >= threshold)
+    if voiced.size == 0:
+        return waveform
+
+    pad = int(0.12 * TARGET_SAMPLE_RATE)
+    start = max(0, int(voiced[0]) * frame - pad)
+    end = min(waveform.size, (int(voiced[-1]) + 1) * frame + pad)
+    min_len = int(0.35 * TARGET_SAMPLE_RATE)
+    if end - start < min_len:
+        middle = (start + end) // 2
+        start = max(0, middle - min_len // 2)
+        end = min(waveform.size, start + min_len)
+    return waveform[start:end]
+
+
+
 # The backend exposes API routes only, so opening http://127.0.0.1:8000/ in a
 # browser used to return a bare {"detail":"Not Found"} 404. This landing page
 # makes it obvious that the UI lives on a different port.
@@ -550,6 +896,12 @@ def root():
             ("GET", "/api/health", "status, ASR engine, phonemizer inventory"),
             ("POST", "/api/phonemize", "text to ARPAbet phonemes"),
             ("POST", "/api/transcribe", "audio to text (503 when ASR is disabled)"),
+            ("POST", "/api/auth/signup", "create an account, returns a bearer token"),
+            ("POST", "/api/auth/login", "log in, returns a bearer token"),
+            ("GET", "/api/auth/me", "current account, profile and attempts"),
+            ("PUT", "/api/me/profile", "update the logged-in learner profile"),
+            ("GET", "/api/me/attempts", "list this account's practice attempts"),
+            ("POST", "/api/me/attempts", "save one practice attempt"),
             ("GET", "/api/profiles", "list saved child profiles"),
             ("POST", "/api/profile", "create or update a child profile"),
         )
@@ -650,21 +1002,43 @@ async def transcribe(audio: UploadFile = File(...)):
     if not raw_bytes:
         raise HTTPException(status_code=400, detail="Empty audio upload.")
 
+    started = _time.perf_counter()
     try:
         waveform = _decode_audio(raw_bytes)
     except Exception as exc:
         logger.exception("Failed to decode uploaded audio")
         raise HTTPException(status_code=400, detail=f"Could not decode audio: {exc}") from exc
+    decode_ms = (_time.perf_counter() - started) * 1000
 
     if waveform.size == 0:
         raise HTTPException(status_code=400, detail="Decoded audio was empty.")
 
+    # Remove DC offset, then the silence the recorder cannot avoid capturing.
+    waveform = waveform.astype(np.float32)
+    waveform = waveform - float(np.mean(waveform))
+    trimmed = _trim_silence(waveform)
+    if trimmed.size >= TARGET_SAMPLE_RATE // 2:
+        waveform = trimmed
+
+    # A microphone left open in a quiet room uploads near-zero samples. Return
+    # immediately instead of running the encoder over six seconds of silence.
+    if float(np.max(np.abs(waveform))) < 0.006:
+        logger.info("transcribe: no audible speech (peak below threshold)")
+        return TranscribeResponse(
+            transcript="", model_source=MODEL_SOURCE, fine_tuned=USING_FINE_TUNED
+        )
+
+    infer_started = _time.perf_counter()
     transcript = ASR_ENGINE.transcribe(waveform).strip().lower()
+    infer_ms = (_time.perf_counter() - infer_started) * 1000
     logger.info(
-        "transcribe: %.2fs audio, peak %.3f, %d uploaded bytes -> %r",
+        "transcribe: %.2fs audio (uploaded %.2fs), decode %.0f ms, inference "
+        "%.0f ms, peak %.3f -> %r",
         waveform.size / float(TARGET_SAMPLE_RATE),
+        len(raw_bytes) / float(max(1, TARGET_SAMPLE_RATE * 2)),
+        decode_ms,
+        infer_ms,
         float(np.max(np.abs(waveform))) if waveform.size else 0.0,
-        len(raw_bytes),
         transcript,
     )
 
@@ -673,6 +1047,205 @@ async def transcribe(audio: UploadFile = File(...)):
         model_source=MODEL_SOURCE,
         fine_tuned=USING_FINE_TUNED,
     )
+
+
+# --------------------------------------------------------------------------
+# Account endpoints
+# --------------------------------------------------------------------------
+
+
+@app.post("/api/auth/signup", response_model=AuthResponse, status_code=201)
+def signup(req: SignupRequest):
+    username = (req.username or "").strip()
+    email = (req.email or "").strip()
+    if not _USERNAME_RE.match(username):
+        raise HTTPException(
+            status_code=400,
+            detail="Username must be 3-32 characters: letters, numbers, spaces, dots, dashes or underscores.",
+        )
+    if not _EMAIL_RE.match(email) or len(email) > 254:
+        raise HTTPException(status_code=400, detail="Please enter a valid email address.")
+    if len(req.password or "") < 6:
+        raise HTTPException(status_code=400, detail="Password must be at least 6 characters.")
+
+    conn = _get_db_conn()
+    try:
+        with conn:
+            duplicate = conn.execute(
+                "SELECT username, email FROM app_user WHERE username = ? OR email = ?",
+                (username, email),
+            ).fetchone()
+            if duplicate is not None:
+                if duplicate["username"].lower() == username.lower():
+                    raise HTTPException(status_code=409, detail="That username is already taken.")
+                raise HTTPException(status_code=409, detail="That email is already registered.")
+
+            user_id = uuid.uuid4().hex
+            conn.execute(
+                "INSERT INTO app_user (user_id, username, email, password_hash) "
+                "VALUES (?, ?, ?, ?)",
+                (user_id, username, email, _hash_password(req.password)),
+            )
+            # The learner profile starts with the chosen username; the profile
+            # page can change it later.
+            conn.execute(
+                "INSERT INTO user_profile (user_id, name) VALUES (?, ?)",
+                (user_id, username),
+            )
+            token = _issue_token(conn, user_id)
+            payload = _auth_payload(conn, user_id, token)
+    finally:
+        conn.close()
+    return payload
+
+
+@app.post("/api/auth/login", response_model=AuthResponse)
+def login(req: LoginRequest):
+    username = (req.username or "").strip()
+    if not username or not req.password:
+        raise HTTPException(status_code=400, detail="Enter your username and password.")
+
+    conn = _get_db_conn()
+    try:
+        user = conn.execute(
+            "SELECT user_id, password_hash FROM app_user WHERE username = ?",
+            (username,),
+        ).fetchone()
+        if user is None or not _verify_password(req.password, user["password_hash"]):
+            raise HTTPException(status_code=401, detail="Incorrect username or password.")
+        with conn:
+            token = _issue_token(conn, user["user_id"])
+            payload = _auth_payload(conn, user["user_id"], token)
+    finally:
+        conn.close()
+    return payload
+
+
+@app.post("/api/auth/logout")
+def logout(
+    authorization: Optional[str] = Header(None),
+    user: sqlite3.Row = Depends(_require_user),
+):
+    if authorization:
+        token = authorization.split(" ", 1)[1].strip()
+        conn = _get_db_conn()
+        try:
+            with conn:
+                conn.execute(
+                    "DELETE FROM auth_session WHERE token_hash = ?",
+                    (_token_hash(token),),
+                )
+        finally:
+            conn.close()
+    return {"status": "logged_out"}
+
+
+@app.get("/api/auth/me", response_model=AuthResponse)
+def me(user: sqlite3.Row = Depends(_require_user)):
+    conn = _get_db_conn()
+    try:
+        return _auth_payload(conn, user["user_id"])
+    finally:
+        conn.close()
+
+
+@app.put("/api/me/profile", response_model=ProfileData)
+def update_my_profile(req: ProfileUpdate, user: sqlite3.Row = Depends(_require_user)):
+    name = (req.name or "").strip() if req.name is not None else None
+    if name is not None and not name:
+        raise HTTPException(status_code=400, detail="Name cannot be empty.")
+
+    conn = _get_db_conn()
+    try:
+        with conn:
+            current = conn.execute(
+                "SELECT name, age_years, gender, birthdate FROM user_profile WHERE user_id = ?",
+                (user["user_id"],),
+            ).fetchone()
+            new_name = name if name is not None else (current["name"] if current else user["username"])
+            new_age = req.age_years if req.age_years is not None else (current["age_years"] if current else None)
+            new_gender = req.gender if req.gender is not None else (current["gender"] if current else "")
+            new_birthdate = req.birthdate if req.birthdate is not None else (current["birthdate"] if current else "")
+            conn.execute(
+                """
+                INSERT INTO user_profile (user_id, name, age_years, gender, birthdate, updated_at)
+                VALUES (?, ?, ?, ?, ?, datetime('now'))
+                ON CONFLICT(user_id) DO UPDATE SET
+                    name = excluded.name,
+                    age_years = excluded.age_years,
+                    gender = excluded.gender,
+                    birthdate = excluded.birthdate,
+                    updated_at = excluded.updated_at
+                """,
+                (user["user_id"], new_name, new_age, new_gender, new_birthdate),
+            )
+        return _profile_for(conn, user["user_id"])
+    finally:
+        conn.close()
+
+
+@app.get("/api/me/attempts", response_model=List[AttemptOut])
+def list_my_attempts(user: sqlite3.Row = Depends(_require_user)):
+    conn = _get_db_conn()
+    try:
+        return _attempts_for(conn, user["user_id"])
+    finally:
+        conn.close()
+
+
+@app.post("/api/me/attempts", response_model=AttemptOut, status_code=201)
+def create_my_attempt(req: AttemptIn, user: sqlite3.Row = Depends(_require_user)):
+    attempt_id = uuid.uuid4().hex
+    ts_ms = int(req.ts) if req.ts else int(_time.time() * 1000)
+    per = float(req.per) if req.per is not None else float(max(0.0, 100.0 - req.accuracy))
+    wer = float(req.wer) if req.wer is not None else float(100.0 - req.accuracy)
+    conn = _get_db_conn()
+    try:
+        with conn:
+            conn.execute(
+                """
+                INSERT INTO user_attempt
+                    (attempt_id, user_id, word_id, accuracy, stars, heard, per, wer, ts_ms)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    attempt_id,
+                    user["user_id"],
+                    req.word_id,
+                    req.accuracy,
+                    req.stars,
+                    req.heard,
+                    per,
+                    wer,
+                    ts_ms,
+                ),
+            )
+    finally:
+        conn.close()
+    return AttemptOut(
+        attempt_id=attempt_id,
+        word_id=req.word_id,
+        accuracy=req.accuracy,
+        stars=req.stars,
+        heard=req.heard,
+        per=per,
+        wer=wer,
+        ts=ts_ms,
+    )
+
+
+@app.delete("/api/me/attempts")
+def clear_my_attempts(user: sqlite3.Row = Depends(_require_user)):
+    conn = _get_db_conn()
+    try:
+        with conn:
+            deleted = conn.execute(
+                "DELETE FROM user_attempt WHERE user_id = ?", (user["user_id"],)
+            ).rowcount
+    finally:
+        conn.close()
+    return {"deleted": deleted}
+
 
 
 @app.post("/api/profile", response_model=ProfileResponse)

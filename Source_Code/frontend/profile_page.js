@@ -1,5 +1,5 @@
 /* EchoVoice — Profile page. */
-import { binders, escapeHtml, pages, render, renderInterfaceWithExternalGuide, renderTopNav, saveStore, shell, state } from './core.js';
+import { binders, escapeHtml, pages, render, renderInterfaceWithExternalGuide, renderTopNav, saveProfileToServer, saveStore, shell, state } from './core.js';
 
 function renderProfileScreen() {
   const { name, age, gender, birthdate, editing, savedMessage } = state.profile;
@@ -32,14 +32,17 @@ export function bindProfileScreen() {
   const editBtn = document.getElementById('btn-edit-profile');
   if (editBtn) editBtn.addEventListener('click', () => { state.profile.editing = !state.profile.editing; state.profile.savedMessage = ''; render(); });
   const profileForm = document.getElementById('profile-form');
-  if (profileForm) profileForm.addEventListener('submit', (e) => {
+  if (profileForm) profileForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     const n = document.getElementById('profile-name').value.trim(), a = document.getElementById('profile-age').value.trim();
     const b = document.getElementById('profile-birthdate').value.trim();
     if (n) state.profile.name = n; if (a) state.profile.age = a;
     if (b) state.profile.birthdate = b;
     state.profile.gender = document.getElementById('profile-gender').value;
-    state.profile.editing = false; state.profile.savedMessage = 'Profile changes saved!'; saveStore(); render();
+    state.profile.editing = false; state.profile.savedMessage = 'Saving...'; saveStore(); render();
+    const saved = await saveProfileToServer();
+    state.profile.savedMessage = saved ? 'Profile changes saved!' : 'Profile saved on this device only.';
+    saveStore(); render();
   });
 }
 binders['profile'] = bindProfileScreen;
