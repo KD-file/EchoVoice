@@ -244,8 +244,8 @@
       o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + dur + 0.05);
     }
     let musicSuspendedForRecording = false;
-    const MUSIC_VOLUME = 0.07;       // gentle bed (~80% quieter than the old 0.35)
-    const MUSIC_DUCK_VOLUME = 0.02;  // while the guide voice is speaking
+    const MUSIC_VOLUME = 0.05;       // 5% level — a barely-there bed under category browsing
+    const MUSIC_DUCK_VOLUME = 0.01;  // (legacy duck level; speech now pauses music entirely)
     function startMusic() {
       const a = document.getElementById('bg-music');
       if (musicSuspendedForRecording || !state.settings.music || !a) return;
@@ -349,7 +349,10 @@
       }
       try {
         speechSynthesis.cancel();
-        duckMusic(true);
+        // Stop the music completely while Kate speaks (e.g. the Hear button):
+        // even a quiet bed competes with the model word the child must copy.
+        // It resumes at the 5% level when the utterance ends.
+        pauseMusicForRecording();
         const u = new SpeechSynthesisUtterance(text);
         u.voice = voice;
         u.lang = voice.lang || 'en-US';
@@ -357,10 +360,11 @@
         // reads as the friendly girl guide without becoming hard to follow.
         u.rate = 0.82;
         u.pitch = 1.3;
-        u.onend = () => duckMusic(false);
-        u.onerror = () => duckMusic(false);
+        const resumeAfterSpeech = () => { if (!isRecording) resumeMusicAfterRecording(); };
+        u.onend = resumeAfterSpeech;
+        u.onerror = resumeAfterSpeech;
         speechSynthesis.speak(u);
-      } catch (err) { duckMusic(false); showToast(`Speaking: ${text}`); }
+      } catch (err) { if (!isRecording) resumeMusicAfterRecording(); showToast(`Speaking: ${text}`); }
     }
 
     /* ---------- Accounts (server-backed) ---------- */
