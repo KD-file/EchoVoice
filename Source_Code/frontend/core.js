@@ -208,7 +208,9 @@
       confirmCancel.textContent = cancelLabel;
       confirmOk.className = `btn-tactile py-3.5 px-5 rounded-2xl text-white font-bold text-base shadow-tactile ${danger ? 'bg-rose-600 hover:bg-rose-700' : 'bg-indigo-600 hover:bg-indigo-700'}`;
       confirmModal.classList.remove('hidden');
-      confirmOk.focus();
+      // Destructive actions focus Cancel: a stray second tap (common on
+      // mobile) must never land on the confirming button by accident.
+      (danger ? confirmCancel : confirmOk).focus();
       return new Promise((resolve) => { confirmResolve = resolve; });
     }
     function closeConfirm(result) {
