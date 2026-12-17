@@ -40,7 +40,7 @@ $BackendUrl = "http://127.0.0.1:$($env:PORT)"
 # Version the URL so a browser that cached the old page before the frontend
 # moved into Source_Code/frontend/ still fetches the new shell and modules instead of showing
 # the stale app. The server also sends no-store, so this only matters once.
-$FrontendVersion = "20261214-10"
+$FrontendVersion = "20261214-12"
 $FrontendUrl = "http://$($env:FRONTEND_BIND):$($env:FRONTEND_PORT)/index.html?v=$FrontendVersion"
 
 $EnginePref = if ($env:ECHOVOICE_ASR_ENGINE) { $env:ECHOVOICE_ASR_ENGINE } else { "numpy" }
