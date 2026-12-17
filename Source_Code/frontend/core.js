@@ -245,7 +245,6 @@
     }
     let musicSuspendedForRecording = false;
     const MUSIC_VOLUME = 0.05;       // 5% level — a barely-there bed under category browsing
-    const MUSIC_DUCK_VOLUME = 0.01;  // (legacy duck level; speech now pauses music entirely)
     function startMusic() {
       const a = document.getElementById('bg-music');
       if (musicSuspendedForRecording || !state.settings.music || !a) return;
@@ -328,11 +327,6 @@
     }
     function getFemaleVoice() {
       return pickFemaleVoice(('speechSynthesis' in window) ? speechSynthesis.getVoices() : []);
-    }
-    function duckMusic(lower) {
-      const a = document.getElementById('bg-music');
-      if (!a) return;
-      a.volume = lower ? MUSIC_DUCK_VOLUME : MUSIC_VOLUME;
     }
     let speakToken = 0;
     async function speakWord(text, fallbackLabel = '') {
@@ -982,7 +976,6 @@ const binders = {};
     const ECHOVOICE_BACKEND_URL = String(
       window.ECHOVOICE_BACKEND_URL || `${location.protocol}//${location.hostname || '127.0.0.1'}:8000`
     ).replace(/\/+$/, '');
-    let backendAsrAvailable = false;
     let mediaRecorder = null, recordedChunks = [];
     let isRecording = false, isProcessing = false, isStartingRecording = false;
     // Keeping the microphone stream open while the child is on the practice
@@ -1040,16 +1033,6 @@ const binders = {};
       if (micContext.state === 'suspended') micContext.resume().catch(() => {});
       return micContext;
     }
-
-    async function checkBackend() {
-      try {
-        const res = await fetch(`${ECHOVOICE_BACKEND_URL}/api/health`);
-        if (!res.ok) throw new Error('bad status');
-        const data = await res.json();
-        backendAsrAvailable = !!data.model_available;
-      } catch (e) { backendAsrAvailable = false; }
-    }
-    checkBackend();
 
     async function phonemize(text) {
       try {
@@ -1457,7 +1440,7 @@ export {
   WORDS, saveStore, loadStore, showToast, lastUsername,
   confirmAction, escapeHtml, startMusic, stopMusic, pauseMusicForRecording,
   resumeMusicAfterRecording, chime,
-  duckMusic, speakWord, getFemaleVoice, dayKey,
+  speakWord, getFemaleVoice, dayKey,
   keyOffset, attemptsOn, starsFor, wordName,
   getSelectedWord, avg, totalStars, recordAttempt,
   computeStreak, exportCsv, generateChildReportPDF,
@@ -1465,7 +1448,7 @@ export {
   getGuideInfo, getScreenInstruction, KATE_IMG, renderWavingGuideSvg,
   renderInterfaceWithExternalGuide, shell, inputCls, pages,
   navigateTo, updatePrototypeNavHighlight, render, ECHOVOICE_BACKEND_URL,
-  checkBackend, phonemize, levenshteinAlign, analyzeAndRecord,
+  phonemize, levenshteinAlign, analyzeAndRecord,
   transcribeBlob, startRecordingAttempt, binders, screenContainer,
   api, requestSignup, verifyEmailCode, resendVerification, forgotPassword,
   resetPassword, setVerificationTarget, getVerificationTarget,

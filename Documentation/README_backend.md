@@ -42,7 +42,7 @@ to Google Drive) onto the machine that will run this backend, as
 the `asr-model-v1` GitHub release, so on Windows you can fetch them with:
 
 ```powershell
-.\Build_Config_Scripts\fetch_model.ps1
+python Build_Config_Scripts\fetch_model.py
 ```
 
 > This folder is about 1.2 GB, over GitHub's 100 MB per-file limit, so it is

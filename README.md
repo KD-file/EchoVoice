@@ -43,7 +43,7 @@ PDF report.
    download the published weights):
 
    ```powershell
-   .\Build_Config_Scripts\fetch_model.ps1
+   python Build_Config_Scripts\fetch_model.py
    ```
 
    If present, the backend loads it; otherwise it falls back to the base
