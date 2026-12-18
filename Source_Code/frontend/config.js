@@ -3,4 +3,4 @@
  * Regenerate with Build_Config_Scripts/run_published.ps1 whenever the
  * tunnel restarts, then commit + push this file so Vercel redeploys.
  */
-window.ECHOVOICE_BACKEND_URL = 'https://optimum-act-isaac-grounds.trycloudflare.com';
+window.ECHOVOICE_BACKEND_URL = 'https://hosting-outdoors-toilet-seeds.trycloudflare.com';
